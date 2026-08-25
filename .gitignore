@@ -1,0 +1,29 @@
+# Environment variables
+.env
+.env.*
+
+# Local project notes
+project-info.txt
+
+# Virtual environment
+venv/
+.venv/
+
+# Python
+__pycache__/
+*.py[cod]
+
+# IDE
+.vscode/
+.idea/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# AI / vector databases
+chroma_db/
+vector_store/
