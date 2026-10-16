@@ -1,0 +1,142 @@
+"""ChromaDB implementation of BaseVectorStore for local vector persistence."""
+
+from typing import Any
+
+import chromadb
+from chromadb.api import ClientAPI
+from chromadb.api.models.Collection import Collection
+
+from app.core.domain import CodeChunk, RetrievalResult
+from app.vectorstore.base import BaseVectorStore
+
+
+class ChromaVectorStore(BaseVectorStore):
+    """Local vector store implementation backed by ChromaDB."""
+
+    def __init__(
+        self,
+        persist_dir: str | None = None,
+        collection_name: str = "github_code_chunks",
+        client: ClientAPI | None = None,
+    ) -> None:
+        if client is not None:
+            self._client = client
+        elif persist_dir is not None:
+            self._client = chromadb.PersistentClient(path=persist_dir)
+        else:
+            self._client = chromadb.EphemeralClient()
+
+        self._collection_name = collection_name
+        self._collection: Collection = self._client.get_or_create_collection(
+            name=collection_name,
+            metadata={"hnsw:space": "cosine"},
+        )
+
+    @property
+    def collection(self) -> Collection:
+        """Access the underlying Chroma collection."""
+        return self._collection
+
+    def add_chunks(
+        self,
+        chunks: list[CodeChunk],
+        embeddings: list[list[float]],
+    ) -> None:
+        """Upsert code chunks and embeddings in batches."""
+        if not chunks:
+            return
+
+        if len(chunks) != len(embeddings):
+            raise ValueError(
+                f"Chunks count ({len(chunks)}) does not match embeddings count ({len(embeddings)})"
+            )
+
+        batch_size = 500
+        for i in range(0, len(chunks), batch_size):
+            batch_chunks = chunks[i : i + batch_size]
+            batch_embeddings = embeddings[i : i + batch_size]
+
+            ids = [chunk.chunk_id for chunk in batch_chunks]
+            documents = [chunk.content for chunk in batch_chunks]
+            metadatas = [
+                {
+                    "repo_id": chunk.repo_id,
+                    "file_path": chunk.file_path,
+                    "start_line": chunk.start_line,
+                    "end_line": chunk.end_line,
+                    "language": chunk.language,
+                }
+                for chunk in batch_chunks
+            ]
+
+            self._collection.upsert(
+                ids=ids,
+                documents=documents,
+                embeddings=batch_embeddings,
+                metadatas=metadatas,
+            )
+
+    def search(
+        self,
+        query_embedding: list[float],
+        repo_id: str,
+        limit: int = 5,
+        filters: dict[str, Any] | None = None,
+    ) -> list[RetrievalResult]:
+        """Query relevant code chunks scoped to a repository."""
+        where_clause: dict[str, Any] = {"repo_id": repo_id}
+        if filters:
+            where_clause = {"$and": [{"repo_id": repo_id}, filters]}
+
+        # If collection is empty, return empty list
+        if self._collection.count() == 0:
+            return []
+
+        results = self._collection.query(
+            query_embeddings=[query_embedding],
+            n_results=limit,
+            where=where_clause,
+            include=["documents", "metadatas", "distances"],
+        )
+
+        ids_list = results.get("ids", [[]])[0]
+        docs_list = results.get("documents", [[]])[0]
+        metas_list = results.get("metadatas", [[]])[0]
+        distances_list = results.get("distances", [[]])[0]
+
+        retrieval_results: list[RetrievalResult] = []
+        for i, _ in enumerate(ids_list):
+            content = str(docs_list[i]) if i < len(docs_list) else ""
+            meta = metas_list[i] if i < len(metas_list) else {}
+            dist = float(distances_list[i]) if i < len(distances_list) else 0.0
+
+            # Convert cosine distance (0 to 2) to similarity score in [0.0, 2.0]
+            score = round(max(0.0, min(2.0, 1.0 - (dist / 2.0))), 4)
+
+            chunk = CodeChunk(
+                repo_id=str(meta.get("repo_id", repo_id)),
+                file_path=str(meta.get("file_path", "")),
+                start_line=int(meta.get("start_line", 1)),
+                end_line=int(meta.get("end_line", 1)),
+                content=content,
+                language=str(meta.get("language", "text")),
+            )
+            retrieval_results.append(RetrievalResult(chunk=chunk, score=score))
+
+        return retrieval_results
+
+    def delete_repo(self, repo_id: str) -> None:
+        """Delete all chunks for a given repository."""
+        self._collection.delete(where={"repo_id": repo_id})
+
+    def repo_exists(self, repo_id: str) -> bool:
+        """Check if chunks for this repository exist in the store."""
+        res = self._collection.get(where={"repo_id": repo_id}, limit=1)
+        return len(res.get("ids", [])) > 0
+
+    def count_chunks(self, repo_id: str | None = None) -> int:
+        """Count chunks stored, optionally scoped to a repository."""
+        if repo_id:
+            res = self._collection.get(where={"repo_id": repo_id})
+            return len(res.get("ids", []))
+        return self._collection.count()

@@ -1,0 +1,14 @@
+fastapi<1,>=0.115
+uvicorn[standard]<1,>=0.30
+pydantic<3,>=2
+pydantic-settings<3,>=2
+httpx<1,>=0.27
+anthropic<1,>=0.39
+chroma-hnswlib==0.7.5
+chromadb<1,>=0.5
+sentence-transformers<4,>=3
+
+[dev]
+pytest<9,>=8
+pytest-asyncio<1,>=0.24
+pytest-httpx<1,>=0.34

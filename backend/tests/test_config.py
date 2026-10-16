@@ -1,0 +1,90 @@
+"""Tests for app.core.config.Settings."""
+
+import os
+from unittest.mock import patch
+
+import pytest
+from pydantic import ValidationError
+
+from app.core.config import Settings
+
+# ── Minimal required env vars for a valid Settings ────────────────
+REQUIRED_ENV = {
+    "GITHUB_TOKEN": "ghp_test_token_abc123",
+    "ANTHROPIC_API_KEY": "sk-ant-test-key-xyz789",
+}
+
+
+class TestSettingsRequired:
+    """Settings must reject missing required credentials."""
+
+    def test_missing_github_token_raises(self) -> None:
+        env = {k: v for k, v in REQUIRED_ENV.items() if k != "GITHUB_TOKEN"}
+        with patch.dict(os.environ, env, clear=True):
+            with pytest.raises(ValidationError) as exc_info:
+                Settings(_env_file=None)  # type: ignore[call-arg]
+            assert "github_token" in str(exc_info.value).lower()
+
+    def test_missing_anthropic_api_key_raises(self) -> None:
+        env = {k: v for k, v in REQUIRED_ENV.items() if k != "ANTHROPIC_API_KEY"}
+        with patch.dict(os.environ, env, clear=True):
+            with pytest.raises(ValidationError) as exc_info:
+                Settings(_env_file=None)  # type: ignore[call-arg]
+            assert "anthropic_api_key" in str(exc_info.value).lower()
+
+
+class TestSettingsDefaults:
+    """Optional fields must have correct defaults."""
+
+    def test_defaults_are_applied(self) -> None:
+        with patch.dict(os.environ, REQUIRED_ENV, clear=True):
+            s = Settings(_env_file=None)  # type: ignore[call-arg]
+        assert s.GITHUB_TOKEN == "ghp_test_token_abc123"
+        assert s.ANTHROPIC_API_KEY == "sk-ant-test-key-xyz789"
+        assert s.CLAUDE_MODEL == "claude-3-7-sonnet-20250219"
+        assert s.EMBEDDING_MODEL == "all-MiniLM-L6-v2"
+        assert s.CHROMA_PATH == "./chroma_data"
+        assert s.MAX_REPO_FILES == 500
+        assert s.MAX_FILE_BYTES == 200_000
+        assert s.ALLOWED_ORIGINS == ["*"]
+
+
+class TestSettingsOverrides:
+    """Environment variables must override defaults."""
+
+    def test_all_overrides(self) -> None:
+        env = {
+            **REQUIRED_ENV,
+            "CLAUDE_MODEL": "claude-opus-4-20250514",
+            "EMBEDDING_MODEL": "custom-embed-model",
+            "CHROMA_PATH": "/data/chroma",
+            "MAX_REPO_FILES": "100",
+            "MAX_FILE_BYTES": "50000",
+            "ALLOWED_ORIGINS": '["http://localhost:3000"]',
+        }
+        with patch.dict(os.environ, env, clear=True):
+            s = Settings(_env_file=None)  # type: ignore[call-arg]
+        assert s.CLAUDE_MODEL == "claude-opus-4-20250514"
+        assert s.EMBEDDING_MODEL == "custom-embed-model"
+        assert s.CHROMA_PATH == "/data/chroma"
+        assert s.MAX_REPO_FILES == 100
+        assert s.MAX_FILE_BYTES == 50000
+        assert s.ALLOWED_ORIGINS == ["http://localhost:3000"]
+
+
+class TestSettingsValidation:
+    """Numeric constraints must be enforced."""
+
+    def test_max_repo_files_must_be_positive(self) -> None:
+        env = {**REQUIRED_ENV, "MAX_REPO_FILES": "0"}
+        with patch.dict(os.environ, env, clear=True):
+            with pytest.raises(ValidationError) as exc_info:
+                Settings(_env_file=None)  # type: ignore[call-arg]
+            assert "max_repo_files" in str(exc_info.value).lower()
+
+    def test_max_file_bytes_must_be_positive(self) -> None:
+        env = {**REQUIRED_ENV, "MAX_FILE_BYTES": "0"}
+        with patch.dict(os.environ, env, clear=True):
+            with pytest.raises(ValidationError) as exc_info:
+                Settings(_env_file=None)  # type: ignore[call-arg]
+            assert "max_file_bytes" in str(exc_info.value).lower()

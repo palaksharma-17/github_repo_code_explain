@@ -1,0 +1,111 @@
+/**
+ * Typed API client for the Code Explainer backend.
+ *
+ * All functions throw on non-OK responses with the detail message
+ * from the backend when available.
+ */
+
+import { API_URL } from "@/lib/env";
+import type {
+  AskResponse,
+  CreateRepoRequest,
+  CreateRepoResponse,
+  DeleteResponse,
+  StatusResponse,
+} from "@/lib/types";
+
+class ApiError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+async function request<T>(
+  path: string,
+  options: RequestInit = {},
+): Promise<T> {
+  const url = `${API_URL}${path}`;
+  const res = await fetch(url, {
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+  if (!res.ok) {
+    let detail = res.statusText;
+    try {
+      const body = (await res.json()) as {
+        detail?: string;
+        error?: { message?: string };
+      };
+      if (body.error?.message) {
+        detail = body.error.message;
+      } else if (body.detail) {
+        detail = body.detail;
+      }
+    } catch {
+      // Could not parse error body, keep statusText.
+    }
+    throw new ApiError(res.status, detail);
+  }
+
+  return res.json() as Promise<T>;
+}
+
+/* ------------------------------------------------------------------ */
+/* POST /repos                                                        */
+/* ------------------------------------------------------------------ */
+
+export async function submitRepo(
+  body: CreateRepoRequest,
+): Promise<CreateRepoResponse> {
+  return request<CreateRepoResponse>("/repos", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* GET /repos/{repo_id}/status                                        */
+/* ------------------------------------------------------------------ */
+
+export async function getRepoStatus(
+  repoId: string,
+): Promise<StatusResponse> {
+  return request<StatusResponse>(`/repos/${encodeURIComponent(repoId)}/status`);
+}
+
+/* ------------------------------------------------------------------ */
+/* POST /repos/{repo_id}/ask (non-streaming)                          */
+/* ------------------------------------------------------------------ */
+
+export async function askQuestion(
+  repoId: string,
+  question: string,
+  topK?: number,
+): Promise<AskResponse> {
+  return request<AskResponse>(`/repos/${encodeURIComponent(repoId)}/ask`, {
+    method: "POST",
+    body: JSON.stringify({ question, top_k: topK, stream: false }),
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* DELETE /repos/{repo_id}                                            */
+/* ------------------------------------------------------------------ */
+
+export async function deleteRepo(
+  repoId: string,
+): Promise<DeleteResponse> {
+  return request<DeleteResponse>(`/repos/${encodeURIComponent(repoId)}`, {
+    method: "DELETE",
+  });
+}
+
+export { ApiError };
