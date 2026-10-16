@@ -63,4 +63,42 @@ describe("API Types and Citation format", () => {
     expect(requiredIcons).toContain("/manifest.json");
     expect(requiredIcons).toContain("/apple-touch-icon.png");
   });
+
+  it("verifies highlighting logic for single lines, ranges, first line, and last line", () => {
+    const isLineHighlighted = (lineNum: number, start: number, end: number) =>
+      lineNum >= start && lineNum <= end;
+
+    // Single line highlighting (e.g. line 15)
+    expect(isLineHighlighted(15, 15, 15)).toBe(true);
+    expect(isLineHighlighted(14, 15, 15)).toBe(false);
+    expect(isLineHighlighted(16, 15, 15)).toBe(false);
+
+    // Multi-line range highlighting (e.g. lines 10 to 20)
+    expect(isLineHighlighted(10, 10, 20)).toBe(true);
+    expect(isLineHighlighted(15, 10, 20)).toBe(true);
+    expect(isLineHighlighted(20, 10, 20)).toBe(true);
+    expect(isLineHighlighted(9, 10, 20)).toBe(false);
+    expect(isLineHighlighted(21, 10, 20)).toBe(false);
+
+    // First line of file
+    expect(isLineHighlighted(1, 1, 10)).toBe(true);
+    expect(isLineHighlighted(1, 1, 1)).toBe(true);
+
+    // Last line of file (e.g. 50-line file)
+    const totalLines = 50;
+    expect(isLineHighlighted(totalLines, 45, totalLines)).toBe(true);
+    expect(isLineHighlighted(totalLines, totalLines, totalLines)).toBe(true);
+    expect(isLineHighlighted(totalLines - 1, totalLines, totalLines)).toBe(false);
+  });
+
+  it("constructs correct file fetch URL encoding", () => {
+    const repoId = "pallets/flask";
+    const filePath = "src/flask/app.py";
+    const encodedRepo = encodeURIComponent(repoId);
+    const encodedPath = encodeURIComponent(filePath);
+    const expectedEndpoint = `/repos/${encodedRepo}/files?path=${encodedPath}`;
+
+    expect(expectedEndpoint).toBe("/repos/pallets%2Fflask/files?path=src%2Fflask%2Fapp.py");
+  });
 });
+

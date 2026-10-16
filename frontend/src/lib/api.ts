@@ -11,8 +11,10 @@ import type {
   CreateRepoRequest,
   CreateRepoResponse,
   DeleteResponse,
+  FileContentResponse,
   StatusResponse,
 } from "@/lib/types";
+
 
 class ApiError extends Error {
   constructor(
@@ -108,4 +110,18 @@ export async function deleteRepo(
   });
 }
 
+/* ------------------------------------------------------------------ */
+/* GET /repos/{repo_id}/files?path=...                                */
+/* ------------------------------------------------------------------ */
+
+export async function getRepoFile(
+  repoId: string,
+  filePath: string,
+): Promise<FileContentResponse> {
+  const encodedRepo = encodeURIComponent(repoId);
+  const encodedPath = encodeURIComponent(filePath);
+  return request<FileContentResponse>(`/repos/${encodedRepo}/files?path=${encodedPath}`);
+}
+
 export { ApiError };
+

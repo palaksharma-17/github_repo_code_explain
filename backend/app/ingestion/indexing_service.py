@@ -1,6 +1,8 @@
 """Orchestrator service for end-to-end repository indexing pipeline."""
 
+import shutil
 import time
+from pathlib import Path
 
 from app.chunking.code_chunker import CodeChunker
 from app.core.domain import IndexResult, RepoFile
@@ -19,11 +21,14 @@ class IndexingService:
         chunker: CodeChunker,
         embedding_model: BaseEmbeddingModel,
         vector_store: BaseVectorStore,
+        file_storage_dir: str | Path | None = None,
     ) -> None:
         self.github_client = github_client
         self.chunker = chunker
         self.embedding_model = embedding_model
         self.vector_store = vector_store
+        default_dir = Path("./chroma_data/files")
+        self.file_storage_dir = Path(file_storage_dir) if file_storage_dir else default_dir
 
     def _normalize_repo_id(self, repo_url_or_id: str) -> tuple[str, str]:
         """Extract (owner, repo) and canonical repo_id."""
@@ -102,6 +107,15 @@ class IndexingService:
                 duration_seconds=round(elapsed, 2),
             )
 
+        # 4.5 Cache sanitized full file contents for source inspection
+        for file in files:
+            try:
+                dest = self.file_storage_dir / repo_id / file.path
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_text(file.content, encoding="utf-8")
+            except OSError:
+                pass
+
         # 5. Generate vector embeddings for all code chunks
         contents = [chunk.content for chunk in chunks]
         embeddings = self.embedding_model.embed_texts(contents)
@@ -119,7 +133,38 @@ class IndexingService:
         )
 
     def delete_repository(self, repo_url_or_id: str) -> None:
-        """Remove a repository from the vector index."""
+        """Remove a repository from the vector index and remove cached files."""
         owner, repo = self._normalize_repo_id(repo_url_or_id)
         repo_id = f"{owner}/{repo}"
         self.vector_store.delete_repo(repo_id)
+
+        repo_files_dir = self.file_storage_dir / repo_id
+        if repo_files_dir.exists():
+            shutil.rmtree(repo_files_dir, ignore_errors=True)
+
+    async def get_file_content(self, repo_id: str, file_path: str) -> str | None:
+        """Retrieve full text content of a file in an indexed repository.
+
+        Checks local cached file storage first, falling back to GitHub API on demand.
+        """
+        # 1. Check local file cache
+        local_path = self.file_storage_dir / repo_id / file_path
+        if local_path.is_file():
+            try:
+                return local_path.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                pass
+
+        # 2. Fetch on-demand from GitHub REST API
+        try:
+            owner, repo = repo_id.split("/", 1)
+            content = await self.github_client.get_file_content_by_path(owner, repo, file_path)
+            if content is not None:
+                clean_content, _ = redact_secrets(content)
+                local_path.parent.mkdir(parents=True, exist_ok=True)
+                local_path.write_text(clean_content, encoding="utf-8")
+                return clean_content
+        except Exception:
+            pass
+
+        return None

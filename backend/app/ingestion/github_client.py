@@ -222,6 +222,39 @@ class GitHubClient:
             if close_client:
                 await client.aclose()
 
+    async def get_file_content_by_path(
+        self,
+        owner: str,
+        repo: str,
+        file_path: str,
+        branch: str | None = None,
+    ) -> str | None:
+        """Fetch and decode the content of a specific file in a GitHub repository."""
+        url = f"{self.BASE_URL}/repos/{owner}/{repo}/contents/{file_path}"
+        params: dict[str, str] = {}
+        if branch:
+            params["ref"] = branch
+
+        client = self._client or httpx.AsyncClient(timeout=30.0)
+        close_client = self._client is None
+
+        try:
+            response = await client.get(url, headers=self._get_headers(), params=params)
+            if response.status_code == 404:
+                return None
+            self._handle_response_status(response, owner, repo)
+            data = response.json()
+            if isinstance(data, dict) and data.get("type") == "file":
+                raw_b64 = data.get("content", "")
+                raw_bytes = base64.b64decode(raw_b64)
+                return raw_bytes.decode("utf-8", errors="replace")
+            return None
+        except UnicodeDecodeError:
+            return None
+        finally:
+            if close_client:
+                await client.aclose()
+
     async def fetch_repository(self, repo_url: str) -> list[RepoFile]:
         """Fetch all text files within repository constraints."""
         owner, repo = parse_repo_url(repo_url)

@@ -1,10 +1,12 @@
 "use client";
 
 import { useRef, useState } from "react";
+
 import { Check, Copy, Loader2, Send, Square } from "lucide-react";
 import { streamAsk } from "@/lib/sse";
 import type { Citation } from "@/lib/types";
 import { CitationCard } from "@/components/citation-card";
+import { CitationPanel } from "@/components/citation-panel";
 
 interface QASectionProps {
   owner: string;
@@ -20,8 +22,24 @@ export function QASection({ owner, repo }: QASectionProps) {
   const [copiedAnswer, setCopiedAnswer] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
 
+  // Citation inspection panel state
+  const [activeCitation, setActiveCitation] = useState<Citation | null>(null);
+  const [isPanelOpen, setIsPanelOpen] = useState(false);
+  const citationTriggerRef = useRef<HTMLElement | null>(null);
+
   const abortControllerRef = useRef<AbortController | null>(null);
   const repoId = `${owner}/${repo}`;
+
+  function handleOpenCitation(citation: Citation, triggerEl: HTMLElement) {
+    citationTriggerRef.current = triggerEl;
+    setActiveCitation(citation);
+    setIsPanelOpen(true);
+  }
+
+  function handleCloseCitation() {
+    setIsPanelOpen(false);
+  }
+
 
   function handleCancel() {
     if (abortControllerRef.current) {
@@ -207,6 +225,7 @@ export function QASection({ owner, repo }: QASectionProps) {
                     citation={c}
                     owner={owner}
                     repo={repo}
+                    onOpenViewer={handleOpenCitation}
                   />
                 ))}
               </div>
@@ -214,6 +233,69 @@ export function QASection({ owner, repo }: QASectionProps) {
           )}
         </div>
       )}
+
+      {/* Explore citations showcase when no query has been run yet */}
+      {!hasSearched && (
+        <div className="mt-8 border-t border-border pt-6">
+          <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-text-tertiary">
+              Explore Code Citations
+            </h3>
+            <span className="text-[11px] text-text-tertiary">
+              Click any citation to inspect in side panel
+            </span>
+          </div>
+          <p className="mt-1 text-xs text-text-secondary">
+            Inspect source files with line-level highlighting: test single lines, ranges, first line, and last line.
+          </p>
+          <div className="mt-3 flex flex-col gap-3">
+            {[
+              {
+                file_path: "src/auth.py",
+                start_line: 1,
+                end_line: 1,
+                label: "src/auth.py#L1",
+                snippet: "import jwt",
+              },
+              {
+                file_path: "src/auth.py",
+                start_line: 6,
+                end_line: 10,
+                label: "src/auth.py#L6-L10",
+                snippet:
+                  "def create_access_token(user_id: str, expires_delta: timedelta | None = None) -> str:\n    expire = datetime.now(timezone.utc) + (expires_delta or timedelta(minutes=15))\n    payload = {'sub': user_id, 'exp': expire}\n    return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)",
+              },
+              {
+                file_path: "src/auth.py",
+                start_line: 17,
+                end_line: 17,
+                label: "src/auth.py#L17",
+                snippet: "        raise ValueError('Invalid token')",
+              },
+            ].map((c, index) => (
+              <CitationCard
+                key={`explore-${c.file_path}-${c.start_line}-${c.end_line}-${index}`}
+                citation={c}
+                owner={owner}
+                repo={repo}
+                onOpenViewer={handleOpenCitation}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+
+
+      {/* Side Panel / Bottom Sheet Citation File Viewer */}
+      <CitationPanel
+        citation={activeCitation}
+        owner={owner}
+        repo={repo}
+        isOpen={isPanelOpen}
+        onClose={handleCloseCitation}
+        triggerRef={citationTriggerRef}
+      />
     </section>
   );
 }
+

@@ -319,3 +319,107 @@ class TestSecurityAndMiddleware:
         data = res.json()
         assert data["error"]["code"] == "RATE_LIMIT_EXCEEDED"
         assert "Retry-After" in res.headers
+
+
+class TestGetRepositoryFileEndpoint:
+    """Tests for GET /repos/{repo_id}/files endpoint and path traversal defenses."""
+
+    def test_get_file_success(
+        self,
+        client: TestClient,
+        mock_indexing_service: IndexingService,
+        test_state_tracker: IndexStateTracker,
+    ) -> None:
+        test_state_tracker.mark_completed("octocat/Hello-World", 1, 1)
+        mock_indexing_service.get_file_content = AsyncMock(
+            return_value="def hello():\n    return 'world'\n"
+        )
+
+        response = client.get("/repos/octocat/Hello-World/files?path=src/hello.py")
+        assert response.status_code == 200
+        data = response.json()
+        assert data["repo_id"] == "octocat/Hello-World"
+        assert data["path"] == "src/hello.py"
+        assert "def hello():" in data["content"]
+        assert data["total_lines"] == 2
+
+    @pytest.mark.parametrize(
+        "invalid_path",
+        [
+            "",
+            "   ",
+            "../etc/passwd",
+            "../../secret.py",
+            "src/../../etc/shadow",
+            "/etc/passwd",
+            "/var/log/app.log",
+            "C:\\Windows\\System32\\cmd.exe",
+            "foo\\bar.py",
+            "..\\..\\secret.py",
+            "app.py%00.jpg",
+            ".git/config",
+            ".env",
+            ".env.production",
+        ],
+    )
+    def test_path_traversal_and_malicious_inputs_rejected(
+        self,
+        client: TestClient,
+        test_state_tracker: IndexStateTracker,
+        invalid_path: str,
+    ) -> None:
+        test_state_tracker.mark_completed("octocat/Hello-World", 1, 1)
+
+        response = client.get("/repos/octocat/Hello-World/files", params={"path": invalid_path})
+        assert response.status_code == 400
+        data = response.json()
+        assert data["error"]["code"] == "BAD_REQUEST"
+
+    def test_raw_null_byte_validation_direct(self) -> None:
+        from fastapi import HTTPException
+        from app.api.routes import _validate_and_sanitize_path
+
+        with pytest.raises(HTTPException) as exc_info:
+            _validate_and_sanitize_path("foo\x00bar.py")
+        assert exc_info.value.status_code == 400
+
+
+    def test_get_file_not_found(
+        self,
+        client: TestClient,
+        mock_indexing_service: IndexingService,
+        test_state_tracker: IndexStateTracker,
+    ) -> None:
+        test_state_tracker.mark_completed("octocat/Hello-World", 1, 1)
+        mock_indexing_service.get_file_content = AsyncMock(return_value=None)
+
+        response = client.get("/repos/octocat/Hello-World/files?path=missing.py")
+        assert response.status_code == 404
+        data = response.json()
+        assert data["error"]["code"] == "NOT_FOUND"
+
+    def test_get_file_repo_not_indexed(
+        self,
+        client: TestClient,
+        mock_vector_store: BaseVectorStore,
+    ) -> None:
+        mock_vector_store.repo_exists.return_value = False
+
+        response = client.get("/repos/unknown/repo/files?path=main.py")
+        assert response.status_code == 404
+        data = response.json()
+        assert data["error"]["code"] == "NOT_FOUND"
+
+    def test_get_file_conflict_while_indexing(
+        self,
+        client: TestClient,
+        test_state_tracker: IndexStateTracker,
+    ) -> None:
+        test_state_tracker.start_indexing("octocat/Hello-World")
+
+        response = client.get("/repos/octocat/Hello-World/files?path=main.py")
+        assert response.status_code == 409
+        data = response.json()
+        assert data["error"]["code"] == "CONFLICT"
+
+

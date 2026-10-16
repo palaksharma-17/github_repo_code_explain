@@ -83,17 +83,22 @@ def get_llm_service(
 
 
 def get_indexing_service(
+    settings: Settings = Depends(get_settings),
     github_client: GitHubClient = Depends(get_github_client),
     chunker: CodeChunker = Depends(get_code_chunker),
     embedding_model: BaseEmbeddingModel = Depends(get_embedding_model),
     vector_store: BaseVectorStore = Depends(get_vector_store),
 ) -> IndexingService:
     """Provide the repository indexing orchestrator service."""
+    import os
+
+    file_storage_dir = os.path.join(settings.CHROMA_PATH, "files")
     return IndexingService(
         github_client=github_client,
         chunker=chunker,
         embedding_model=embedding_model,
         vector_store=vector_store,
+        file_storage_dir=file_storage_dir,
     )
 
 

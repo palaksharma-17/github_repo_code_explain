@@ -1,5 +1,8 @@
 """API route endpoints for repository indexing, status, questioning (RAG), and deletion."""
 
+import posixpath
+import re
+
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
 
@@ -15,6 +18,7 @@ from app.api.schemas import (
     CitationSchema,
     CreateRepoRequest,
     CreateRepoResponse,
+    FileContentResponse,
     StatusResponse,
 )
 from app.generation.claude_llm import LLMError
@@ -39,6 +43,64 @@ def _parse_repo_id(raw_id: str) -> str:
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(err),
         ) from err
+
+
+def _validate_and_sanitize_path(raw_path: str) -> str:
+    """Validate and sanitize a requested file path against traversal and injection attacks."""
+    if not raw_path or not raw_path.strip():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="File path parameter 'path' must not be empty.",
+        )
+
+    # Check for null bytes (raw and URL-encoded)
+    if "\0" in raw_path or "%00" in raw_path.lower():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Null bytes are prohibited in file paths.",
+        )
+
+    # Reject backslashes to prevent Windows path escaping tricks
+    if "\\" in raw_path:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Path traversal or backslashes are not permitted in file paths.",
+        )
+
+    stripped = raw_path.strip()
+
+    # Reject absolute paths and Windows drive letters
+    if stripped.startswith("/") or re.match(r"^[a-zA-Z]:", stripped):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Absolute file paths are not permitted.",
+        )
+
+    # Normalize path using POSIX rules
+    normalized = posixpath.normpath(stripped)
+
+    # Check for traversal escape
+    if normalized == ".." or normalized.startswith("../") or "/../" in f"/{normalized}/":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Path traversal sequence detected.",
+        )
+
+    # Verify no segment attempts directory escapes or sensitive system config access
+    parts = normalized.split("/")
+    for part in parts:
+        if part in ("..", ".", ""):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid path segment detected.",
+            )
+        if part in (".git", ".env") or part.startswith(".env."):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Access to sensitive repository configuration files is restricted.",
+            )
+
+    return normalized
 
 
 async def _execute_indexing_job(
@@ -150,6 +212,67 @@ def get_index_status(
     raise HTTPException(
         status_code=status.HTTP_404_NOT_FOUND,
         detail=f"Repository '{canonical_id}' has not been submitted or indexed.",
+    )
+
+
+@router.get(
+    "/{repo_id:path}/files",
+    response_model=FileContentResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get repository file content",
+)
+async def get_repository_file(
+    repo_id: str,
+    path: str,
+    indexing_service: IndexingService = Depends(get_indexing_service),
+    state_tracker: IndexStateTracker = Depends(get_state_tracker),
+    vector_store: BaseVectorStore = Depends(get_vector_store),
+) -> FileContentResponse:
+    """Retrieve the text content of a file within an indexed repository.
+
+    Includes path traversal validation and protection.
+    """
+    canonical_id = _parse_repo_id(repo_id)
+    sanitized_path = _validate_and_sanitize_path(path)
+
+    # Check state tracker for active indexing or failures
+    record = state_tracker.get(canonical_id)
+    if record:
+        if record.status in (IndexStatus.PENDING, IndexStatus.INDEXING):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    f"Repository '{canonical_id}' is currently indexing. "
+                    "Please wait until indexing finishes before requesting file content."
+                ),
+            )
+        if record.status == IndexStatus.FAILED:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Repository indexing failed: {record.error_message}",
+            )
+
+    # Verify repository exists in vector store
+    if not vector_store.repo_exists(canonical_id):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Repository '{canonical_id}' has not been indexed yet. Please index it first.",
+        )
+
+    content = await indexing_service.get_file_content(canonical_id, sanitized_path)
+    if content is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"File '{sanitized_path}' not found in repository '{canonical_id}'.",
+        )
+
+    lines_count = len(content.splitlines()) if content else 0
+
+    return FileContentResponse(
+        repo_id=canonical_id,
+        path=sanitized_path,
+        content=content,
+        total_lines=lines_count,
     )
 
 

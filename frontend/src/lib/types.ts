@@ -61,6 +61,14 @@ export interface AskResponse {
   model: string;
 }
 
+export interface FileContentResponse {
+  repo_id: string;
+  path: string;
+  content: string;
+  total_lines: number;
+}
+
+
 /* ------------------------------------------------------------------ */
 /* DELETE /repos/{repo_id}                                            */
 /* ------------------------------------------------------------------ */

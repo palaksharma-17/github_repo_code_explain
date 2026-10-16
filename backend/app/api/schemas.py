@@ -78,3 +78,12 @@ class AskResponse(BaseModel):
         description="List of cited code chunks with line ranges"
     )
     model: str = Field(description="Name of the Claude model used for synthesis")
+
+
+class FileContentResponse(BaseModel):
+    """File content and metadata for source inspection."""
+
+    repo_id: str = Field(description="Repository identifier: 'owner/repo'")
+    path: str = Field(description="Relative path of the source file")
+    content: str = Field(description="Full text content of the file")
+    total_lines: int = Field(description="Total number of lines in the file")
