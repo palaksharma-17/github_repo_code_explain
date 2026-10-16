@@ -4,7 +4,9 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { AlertCircle, Loader2, RotateCcw, Trash2 } from "lucide-react";
 import { deleteRepo, submitRepo } from "@/lib/api";
+import { categorizeError } from "@/lib/error-utils";
 import type { StatusResponse } from "@/lib/types";
+
 
 interface RepoStatusPanelProps {
   statusData: StatusResponse | null;
@@ -138,22 +140,44 @@ export function RepoStatusPanel({
       {actionError && (
         <div
           role="alert"
-          className="mt-4 flex items-center gap-2 rounded-[var(--radius-md)] border border-border bg-bg-primary p-3 text-xs text-danger"
+          className="mt-4 flex items-center gap-2 rounded-[var(--radius-md)] border border-danger/30 bg-bg-primary p-3 text-xs text-danger"
         >
           <AlertCircle size={14} className="shrink-0" aria-hidden="true" />
           <span>{actionError}</span>
         </div>
       )}
 
-      {currentStatus === "failed" && statusData?.error && (
-        <div
-          role="alert"
-          className="mt-4 rounded-[var(--radius-md)] border border-border bg-bg-primary p-3 text-xs text-danger"
-        >
-          <p className="font-semibold">Indexing error encountered:</p>
-          <p className="mt-1 font-mono text-[11px]">{statusData.error}</p>
-        </div>
-      )}
+      {currentStatus === "failed" && statusData?.error && (() => {
+        const failureInfo = categorizeError(
+          statusData.error,
+          "Click 'Retry Indexing' above or verify repository permissions on GitHub."
+        );
+        return (
+          <div
+            role="alert"
+            className="mt-4 rounded-[var(--radius-md)] border border-danger/30 bg-bg-primary p-4 text-xs text-text-primary"
+          >
+            <div className="flex items-start gap-2.5">
+              <AlertCircle size={16} className="shrink-0 text-danger mt-0.5" aria-hidden="true" />
+              <div className="min-w-0 flex-1">
+                <h4 className="font-semibold text-danger">{failureInfo.title}</h4>
+                <p className="mt-1 text-text-secondary">
+                  <strong className="font-medium text-text-primary">What happened:</strong>{" "}
+                  {failureInfo.whatHappened}
+                </p>
+                <p className="mt-1 text-text-secondary">
+                  <strong className="font-medium text-text-primary">What to do next:</strong>{" "}
+                  {failureInfo.whatToDoNext}
+                </p>
+                <p className="mt-1.5 font-mono text-[10px] text-text-tertiary">
+                  Raw server diagnostic: {statusData.error}
+                </p>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
 
       <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4 border-t border-border pt-4">
         <div>

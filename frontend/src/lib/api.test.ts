@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { categorizeError } from "./error-utils";
 import type { Citation, StatusResponse } from "@/lib/types";
+
 
 describe("API Types and Citation format", () => {
   it("formats citation github url correctly", () => {
@@ -100,5 +102,84 @@ describe("API Types and Citation format", () => {
 
     expect(expectedEndpoint).toBe("/repos/pallets%2Fflask/files?path=src%2Fflask%2Fapp.py");
   });
+
+  describe("Error Categorization & Plain-Language Messaging Audit", () => {
+    it("handles backend down / connection failure with plain language", () => {
+
+      const err = new Error("Failed to fetch");
+      const info = categorizeError(err);
+      expect(info.title).toBe("Backend Service Unavailable");
+      expect(info.whatHappened).toContain("could not connect to the Code Explainer backend API");
+      expect(info.whatToDoNext).toContain("backend server is running");
+      expect(info.retryable).toBe(true);
+    });
+
+    it("handles rate limit exceeded with plain language", () => {
+      const err = new Error("Rate limit exceeded. Please wait 60 seconds.");
+      const info = categorizeError(err);
+      expect(info.title).toBe("Rate Limit Exceeded");
+      expect(info.whatHappened).toContain("Too many requests");
+      expect(info.whatToDoNext).toContain("wait 60 seconds");
+      expect(info.retryable).toBe(true);
+    });
+
+    it("handles repository too large with plain language", () => {
+      const err = new Error("Repository exceeds limit of 500 files");
+      const info = categorizeError(err);
+      expect(info.title).toBe("Repository Exceeds Size Limits");
+      expect(info.whatHappened).toContain("500 files");
+      expect(info.whatToDoNext).toContain("smaller repository");
+      expect(info.retryable).toBe(false);
+    });
+
+    it("handles private or missing repository (404) with plain language", () => {
+      const err = new Error("Repository 'owner/missing' not found or is private (404)");
+      const info = categorizeError(err);
+      expect(info.title).toBe("Repository Not Found or Inaccessible");
+      expect(info.whatHappened).toContain("could not locate this repository");
+      expect(info.whatToDoNext).toContain("confirm that the repository is public");
+      expect(info.retryable).toBe(true);
+    });
+
+    it("handles invalid repository URL with plain language", () => {
+      const err = new Error("Invalid repository URL format");
+      const info = categorizeError(err);
+      expect(info.title).toBe("Invalid Repository URL");
+      expect(info.whatHappened).toContain("not a recognized public GitHub repository");
+      expect(info.whatToDoNext).toContain("Enter a full public GitHub repository URL");
+      expect(info.retryable).toBe(false);
+    });
+
+    it("handles slow network and timeout with plain language", () => {
+      const err = new Error("Request timed out due to slow connection");
+      const info = categorizeError(err);
+      expect(info.title).toBe("Connection Timed Out");
+      expect(info.whatHappened).toContain("took longer than expected");
+      expect(info.whatToDoNext).toContain("Check your network speed");
+      expect(info.retryable).toBe(true);
+    });
+
+    it("verifies every error condition provides non-empty whatHappened and whatToDoNext", () => {
+      const sampleErrors = [
+        new Error("NetworkError when attempting to fetch resource"),
+        new Error("429 Too Many Requests"),
+        new Error("File too large: exceeds 200000 bytes"),
+        new Error("Not found 404"),
+        new Error("Malformed URL"),
+        new Error("Network timeout"),
+        new Error("Some unexpected database glitch"),
+        "A string error message",
+        null,
+      ];
+
+      for (const err of sampleErrors) {
+        const info = categorizeError(err);
+        expect(info.title.length).toBeGreaterThan(0);
+        expect(info.whatHappened.length).toBeGreaterThan(10);
+        expect(info.whatToDoNext.length).toBeGreaterThan(10);
+      }
+    });
+  });
 });
+
 

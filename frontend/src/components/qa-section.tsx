@@ -2,11 +2,13 @@
 
 import { useRef, useState } from "react";
 
-import { Check, Copy, Loader2, Send, Square } from "lucide-react";
+import { AlertCircle, Check, Copy, Loader2, Send, Square } from "lucide-react";
 import { streamAsk } from "@/lib/sse";
+import { categorizeError } from "@/lib/error-utils";
 import type { Citation } from "@/lib/types";
 import { CitationCard } from "@/components/citation-card";
 import { CitationPanel } from "@/components/citation-panel";
+
 
 interface QASectionProps {
   owner: string;
@@ -159,15 +161,47 @@ export function QASection({ owner, repo }: QASectionProps) {
         </div>
       </form>
 
-      {error && (
-        <div
-          role="alert"
-          className="mt-6 rounded-[var(--radius-md)] border border-border bg-bg-secondary p-4 text-xs text-danger"
-        >
-          <p className="font-semibold">Query Failed</p>
-          <p className="mt-1">{error}</p>
-        </div>
-      )}
+      {error && (() => {
+        const errorInfo = categorizeError(
+          error,
+          "Re-phrase your technical question or verify that the repository is fully indexed."
+        );
+        return (
+          <div
+            role="alert"
+            aria-live="assertive"
+            className="mt-6 rounded-[var(--radius-md)] border border-danger/30 bg-bg-secondary p-4 text-xs text-text-primary shadow-xs"
+          >
+            <div className="flex items-start gap-2.5">
+              <div className="rounded-full bg-danger/10 p-1 text-danger">
+                <AlertCircle size={16} aria-hidden="true" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h4 className="font-semibold text-danger">{errorInfo.title}</h4>
+                <p className="mt-1 text-text-secondary">
+                  <strong className="font-medium text-text-primary">What happened:</strong>{" "}
+                  {errorInfo.whatHappened}
+                </p>
+                <p className="mt-1 text-text-secondary">
+                  <strong className="font-medium text-text-primary">What to do next:</strong>{" "}
+                  {errorInfo.whatToDoNext}
+                </p>
+
+                <div className="mt-3 flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleSubmit()}
+                    className="inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] bg-accent px-3 py-1.5 text-xs font-medium text-accent-text transition-colors hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  >
+                    <span>Retry Question</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
 
       {hasSearched && (
         <div className="mt-8 border-t border-border pt-6">

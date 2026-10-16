@@ -20,7 +20,25 @@ export default function Home() {
           <div className="mt-8 w-full flex justify-center">
             <RepoForm />
           </div>
+
+          {/* First visit helpful suggestions */}
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-2 text-xs text-text-tertiary">
+            <span>First time? Try an example repository:</span>
+            <a
+              href="/repos/demo-corp/user-service"
+              className="rounded-full border border-border bg-bg-secondary px-3 py-1 font-mono text-[11px] text-text-primary transition-colors hover:border-accent/50 hover:text-accent"
+            >
+              demo-corp/user-service
+            </a>
+            <a
+              href="/repos/pallets/flask"
+              className="rounded-full border border-border bg-bg-secondary px-3 py-1 font-mono text-[11px] text-text-primary transition-colors hover:border-accent/50 hover:text-accent"
+            >
+              pallets/flask
+            </a>
+          </div>
         </section>
+
 
         {/* How it works */}
         <section className="border-t border-border px-6 py-16">

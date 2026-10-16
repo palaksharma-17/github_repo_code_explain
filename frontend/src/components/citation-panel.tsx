@@ -1,9 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Check, Copy, ExternalLink, FileCode, Loader2, X } from "lucide-react";
+import { AlertCircle, Check, Copy, ExternalLink, FileCode, Loader2, RefreshCw, X } from "lucide-react";
 import { getRepoFile } from "@/lib/api";
+import { categorizeError } from "@/lib/error-utils";
+
 import type { Citation } from "@/lib/types";
+
 
 interface CitationPanelProps {
   citation: Citation | null;
@@ -229,26 +232,70 @@ export function CitationPanel({
             </div>
           )}
 
-          {!loading && error && (
-            <div className="p-6">
-              <div className="rounded-[var(--radius-md)] border border-danger/20 bg-danger/5 p-4 text-xs text-danger">
-                <p className="font-semibold">Unable to fetch full file content</p>
-                <p className="mt-1 text-text-secondary">{error}</p>
-              </div>
+          {!loading && error && (() => {
+            const errInfo = categorizeError(
+              error,
+              "Check that the backend server is running and that the file was indexed."
+            );
+            return (
+              <div className="p-6">
+                <div className="rounded-[var(--radius-md)] border border-danger/30 bg-bg-secondary p-4 text-xs text-text-primary">
+                  <div className="flex items-start gap-2.5">
+                    <AlertCircle size={16} className="shrink-0 text-danger mt-0.5" aria-hidden="true" />
+                    <div className="min-w-0 flex-1">
+                      <h4 className="font-semibold text-danger">{errInfo.title}</h4>
+                      <p className="mt-1 text-text-secondary">
+                        <strong className="font-medium text-text-primary">What happened:</strong>{" "}
+                        {errInfo.whatHappened}
+                      </p>
+                      <p className="mt-1 text-text-secondary">
+                        <strong className="font-medium text-text-primary">What to do next:</strong>{" "}
+                        {errInfo.whatToDoNext}
+                      </p>
 
-              {/* Graceful fallback to citation snippet */}
-              <div className="mt-4">
-                <p className="text-xs font-medium text-text-secondary">
-                  Showing indexed snippet from citation:
-                </p>
-                <div className="mt-2 overflow-x-auto rounded-[var(--radius-sm)] border border-border bg-bg-primary p-3">
-                  <pre className="text-xs leading-relaxed">
-                    <code>{citation.snippet}</code>
-                  </pre>
+                      <div className="mt-3">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!citation) return;
+                            setLoading(true);
+                            setError(null);
+                            getRepoFile(repoId, citation.file_path)
+                              .then((data) => {
+                                setContent(data.content);
+                                setLoading(false);
+                              })
+                              .catch((err) => {
+                                const msg = err instanceof Error ? err.message : "Failed to load file content.";
+                                setError(msg);
+                                setLoading(false);
+                              });
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] bg-accent px-3 py-1.5 text-xs font-medium text-accent-text transition-colors hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                        >
+                          <RefreshCw size={12} aria-hidden="true" />
+                          <span>Retry Loading File</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Graceful fallback to citation snippet */}
+                <div className="mt-4">
+                  <p className="text-xs font-medium text-text-secondary">
+                    Showing indexed snippet from citation:
+                  </p>
+                  <div className="mt-2 overflow-x-auto rounded-[var(--radius-sm)] border border-border bg-bg-primary p-3">
+                    <pre className="text-xs leading-relaxed">
+                      <code>{citation.snippet}</code>
+                    </pre>
+                  </div>
                 </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
+
 
           {!loading && !error && content !== null && (
             <div className="min-w-full overflow-x-auto py-2">
