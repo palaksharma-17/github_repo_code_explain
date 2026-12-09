@@ -6,7 +6,9 @@ from unittest.mock import patch
 import pytest
 from pydantic import ValidationError
 
+from app.api.dependencies import get_embedding_model_singleton
 from app.core.config import Settings
+from app.embeddings.feature_embedder import LocalFeatureEmbedder
 
 # ── Minimal required env vars for a valid Settings ────────────────
 REQUIRED_ENV = {
@@ -89,6 +91,11 @@ class TestSettingsOverrides:
             "https://app.vercel.app",
             "https://custom.example.com/",
         ]
+
+    def test_low_memory_local_feature_embedder_selection(self) -> None:
+        embedder = get_embedding_model_singleton("local-feature")
+        assert isinstance(embedder, LocalFeatureEmbedder)
+        assert embedder.dimension == 256
 
 
 class TestSettingsValidation:

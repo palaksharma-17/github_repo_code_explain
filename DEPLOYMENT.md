@@ -42,13 +42,18 @@ Both production images use multi-stage builds and non-root execution:
 
 ### Option A: Render ([render.yaml](render.yaml))
 
-1. In the Render dashboard, select **New + -> Blueprint** and point to this repository.
-2. Render creates `github-code-explainer-api` using [backend/Dockerfile](backend/Dockerfile) with a **10 GB persistent disk** at `/app/chroma_data` (`standard` plan recommended for >=2 GB RAM).
-3. Fill in prompted secret values (`sync: false`):
+1. **Blueprint deploy:** Select **New + -> Blueprint** and point to this repository. Render reads `render.yaml` (`rootDir: backend`, `dockerfilePath: ./Dockerfile`, 10 GB `/app/chroma_data` persistent disk, `standard` plan recommended for >=2 GB RAM).
+2. **Manual Web Service deploy (important):** If creating a Web Service manually in Render UI instead of a Blueprint:
+   - Set **Language** to `Docker`.
+   - Set **Root Directory** to `backend` (leaving Root Directory empty makes Docker look for `./Dockerfile` at the repo root and fail with `open Dockerfile: no such file or directory`).
+   - Keep **Dockerfile Path** as `Dockerfile` (or leave Root Directory empty and set both **Dockerfile Path** to `backend/Dockerfile` and **Docker Build Context Directory** to `backend`).
+   - Set **Health Check Path** to `/health`.
+   - **If deploying on Render Free tier (512 MB RAM):** set `EMBEDDING_MODEL=local-feature` (lightweight built-in embedder + BM25 hybrid retrieval, avoiding PyTorch OOM crashes on 512 MB RAM). Note that Free tier disks reset on spin-down; upgrade to Starter/Standard (`all-MiniLM-L6-v2`) for persistent `/app/chroma_data`.
+3. Fill in secret values (`sync: false`):
    - `ANTHROPIC_API_KEY`: `sk-ant-...`
    - `GITHUB_TOKEN`: `ghp_...` (recommended to raise GitHub rate limits to 5,000 req/hr)
    - `ALLOWED_ORIGINS`: JSON array matching your Vercel URL, e.g. `["https://your-app.vercel.app"]`
-4. Verify `GET /health` returns `{"status": "ok", ...}` and submit a small public repo to test persistence across restarts.
+4. Verify `GET /health` returns `{"status": "ok", ...}` and `GET /health/ready` reports ready.
 
 ### Option B: Fly.io ([backend/fly.toml](backend/fly.toml))
 

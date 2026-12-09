@@ -20,6 +20,7 @@ ENV PATH="/opt/venv/bin:$PATH"
 
 COPY pyproject.toml .
 RUN pip install --upgrade pip setuptools wheel && \
+    pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2.2" && \
     pip install .
 
 # ==============================================================================

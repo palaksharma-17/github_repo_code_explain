@@ -8,6 +8,7 @@ from app.api.middleware import InMemoryRateLimiter
 from app.chunking.code_chunker import CodeChunker
 from app.core.config import Settings, get_settings
 from app.embeddings.base import BaseEmbeddingModel
+from app.embeddings.feature_embedder import LocalFeatureEmbedder
 from app.embeddings.sentence_transformer import SentenceTransformerEmbedder
 from app.generation.claude_llm import ClaudeLLMService
 from app.ingestion.github_client import GitHubClient
@@ -34,7 +35,10 @@ def get_rate_limiter() -> InMemoryRateLimiter:
 
 @lru_cache
 def get_embedding_model_singleton(model_name: str) -> BaseEmbeddingModel:
-    """Instantiate and cache the SentenceTransformer embedding model."""
+    """Instantiate and cache the configured embedding model (CPU MiniLM or low-RAM hashing)."""
+    normalized = model_name.strip().lower()
+    if normalized in {"local-feature", "local-hashing", "hashing"}:
+        return LocalFeatureEmbedder(dimension=256)
     return SentenceTransformerEmbedder(model_name=model_name)
 
 
