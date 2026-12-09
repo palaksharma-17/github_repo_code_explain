@@ -2,10 +2,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { FolderTree } from "@/components/folder-tree";
+import { IndexedReposList } from "@/components/indexed-repos-list";
 import { MarkdownAnswer } from "@/components/markdown-answer";
 import { QASection } from "@/components/qa-section";
 import { RepoExplanation } from "@/components/repo-explanation";
+import { RepoForm } from "@/components/repo-form";
 import { RepoStatusPanel } from "@/components/repo-status-panel";
+import { chatToMarkdown, explanationToMarkdown } from "@/lib/export-markdown";
 import { buildGitHubBlobUrl } from "@/lib/github-url";
 import type { Citation, FileTreeNode } from "@/lib/types";
 
@@ -530,5 +533,232 @@ describe("RepoStatusPanel ingestion progress and truncation", () => {
     expect(
       screen.getByText("kept top 500 of 750 eligible text files."),
     ).toBeTruthy();
+  });
+});
+
+describe("Phase 5 Home states and Markdown export", () => {
+  it("validates unsupported hosts and malformed shorthand on RepoForm", async () => {
+    render(<RepoForm />);
+    const input = screen.getByLabelText(/GitHub repository URL/i);
+    const submitBtn = screen.getByRole("button", { name: /Index Repository/i });
+
+    fireEvent.change(input, { target: { value: "https://gitlab.com/foo/bar" } });
+    fireEvent.click(submitBtn);
+    expect(screen.getByText(/Unsupported host 'gitlab\.com'/i)).toBeTruthy();
+
+    fireEvent.change(input, { target: { value: "invalid-no-slash" } });
+    fireEvent.click(submitBtn);
+    expect(
+      screen.getByText(/exact 'owner\/repo' shorthand/i),
+    ).toBeTruthy();
+  });
+
+  it("renders loading, error with retry, empty, and ready states on IndexedReposList", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("Failed to fetch"))
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ repos: [] }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          repos: [
+            {
+              repo_id: "acme/ready-app",
+              commit_sha: "abc123456789",
+              files_indexed: 12,
+              chunks_indexed: 28,
+              truncated: true,
+              duration_seconds: 1.4,
+              indexed_at: "2026-12-09T00:00:00Z",
+              has_explanation: true,
+            },
+          ],
+        }),
+      });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<IndexedReposList />);
+    expect(
+      screen.getByLabelText(/Loading indexed repositories/i),
+    ).toBeTruthy();
+
+    await waitFor(() => {
+      expect(screen.getByText(/Failed to fetch/i)).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Retry/i }));
+    await waitFor(() => {
+      expect(
+        screen.getByText(/No repositories are indexed yet/i),
+      ).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Refresh/i }));
+    await waitFor(() => {
+      expect(screen.getByText("acme/ready-app")).toBeTruthy();
+      expect(screen.getByText(/12 files • 28 chunks • abc1234 • truncated/)).toBeTruthy();
+    });
+  });
+
+  it("serializes explanation and Q&A transcript cleanly to Markdown and triggers Copy Markdown", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", {
+      clipboard: { writeText },
+    });
+
+    const md = explanationToMarkdown(
+      "acme",
+      "app",
+      {
+        repo_id: "acme/app",
+        summary: "FastAPI microservice [main.py#L1-L10].",
+        tech_stack: [
+          {
+            name: "FastAPI",
+            category: "Framework",
+            details: "REST API",
+            citation: "main.py#L1-L10",
+          },
+        ],
+        architecture: {
+          overview: "Clean API handler.",
+          components: [
+            {
+              name: "Router",
+              responsibility: "Handles HTTP",
+              files: ["main.py"],
+            },
+          ],
+          data_flow: "Client -> Router",
+        },
+        folder_structure_summary: "Single main module.",
+        how_to_run: {
+          prerequisites: ["Python 3.11+"],
+          env_vars: ["PORT"],
+          steps: [
+            {
+              title: "Start",
+              command: "uvicorn main:app",
+              notes: "Runs locally",
+              citation: "README.md#L1-L5",
+            },
+          ],
+        },
+        key_modules: [
+          {
+            file_path: "main.py",
+            start_line: 1,
+            end_line: 10,
+            title: "Entry",
+            description: "Creates FastAPI app.",
+          },
+        ],
+        notable_dependencies: [
+          {
+            name: "fastapi",
+            version: ">=0.115",
+            purpose: "API routing",
+            citation: "requirements.txt#L1-L2",
+          },
+        ],
+        suggested_questions: [],
+        citations: [],
+        model: "claude-sonnet-5-5",
+        cached: false,
+      },
+      null,
+      {
+        repo_id: "acme/app",
+        status: "ready",
+        progress: 100,
+        message: "Ready",
+        commit_sha: "deadbeef1234",
+        branch: "main",
+        files_indexed: 3,
+        chunks_indexed: 5,
+        total_bytes: 500,
+        truncated: false,
+        truncation_reason: null,
+        duration_seconds: 0.5,
+        error: null,
+      },
+    );
+
+    expect(md).toContain("# acme/app — Repository Explanation");
+    expect(md).toContain("## Notable Dependencies");
+    expect(md).toContain(
+      "https://github.com/acme/app/blob/deadbeef1234/main.py#L1-L10",
+    );
+
+    const chatMd = chatToMarkdown(
+      "acme",
+      "app",
+      [
+        { role: "user", content: "Where is entry?" },
+        {
+          role: "assistant",
+          content: "In main.py.",
+          citations: [
+            {
+              file_path: "main.py",
+              start_line: 1,
+              end_line: 10,
+              label: "main.py#L1-L10",
+              snippet: "app = FastAPI()",
+              commit_sha: "deadbeef1234",
+            },
+          ],
+        },
+      ],
+      "deadbeef1234",
+    );
+    expect(chatMd).toContain("# acme/app — Q&A Transcript");
+    expect(chatMd).toContain(
+      "https://github.com/acme/app/blob/deadbeef1234/main.py#L1-L10",
+    );
+
+    const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+      if (url.endsWith("/tree")) {
+        return {
+          ok: true,
+          json: async () => ({
+            repo_id: "acme/app",
+            total_files: 1,
+            languages: [{ language: "python", files: 1 }],
+            tree: { name: "/", path: "", type: "dir", children: [] },
+          }),
+        };
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          repo_id: "acme/app",
+          summary: "Summary text",
+          tech_stack: [],
+          architecture: { overview: "Simple", components: [], data_flow: "" },
+          folder_structure_summary: "",
+          how_to_run: { prerequisites: [], env_vars: [], steps: [] },
+          key_modules: [],
+          notable_dependencies: [],
+          suggested_questions: [],
+          citations: [],
+          model: "claude-sonnet-5-5",
+          cached: true,
+        }),
+      };
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<RepoExplanation owner="acme" repo="app" onOpenCitation={vi.fn()} />);
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Copy Markdown/i })).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Copy Markdown/i }));
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledTimes(1);
+    });
   });
 });

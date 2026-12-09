@@ -6,6 +6,7 @@ import {
   Boxes,
   Check,
   Copy,
+  Download,
   FileCode,
   FolderTree as FolderTreeIcon,
   Layers,
@@ -16,10 +17,12 @@ import {
 } from "lucide-react";
 import { getRepoExplanation, getRepoTree } from "@/lib/api";
 import { categorizeError } from "@/lib/error-utils";
+import { explanationToMarkdown } from "@/lib/export-markdown";
 import type {
   Citation,
   RepoExplanationResponse,
   RepoTreeResponse,
+  StatusResponse,
 } from "@/lib/types";
 import { FolderTree } from "@/components/folder-tree";
 import { MarkdownAnswer } from "@/components/markdown-answer";
@@ -27,6 +30,7 @@ import { MarkdownAnswer } from "@/components/markdown-answer";
 interface RepoExplanationProps {
   owner: string;
   repo: string;
+  statusData?: StatusResponse | null;
   onOpenCitation: (citation: Citation, triggerEl: HTMLElement) => void;
   onSuggestedQuestions?: (questions: string[]) => void;
 }
@@ -66,6 +70,7 @@ function parseCitationString(raw: string): Citation | null {
 export function RepoExplanation({
   owner,
   repo,
+  statusData,
   onOpenCitation,
   onSuggestedQuestions,
 }: RepoExplanationProps) {
@@ -81,6 +86,7 @@ export function RepoExplanation({
   const [explainError, setExplainError] = useState<string | null>(null);
   const [regenerating, setRegenerating] = useState(false);
   const [copiedCommand, setCopiedCommand] = useState<string | null>(null);
+  const [copiedMarkdown, setCopiedMarkdown] = useState(false);
 
   const loadExplanation = useCallback(
     async (force = false) => {
@@ -166,40 +172,117 @@ export function RepoExplanation({
     }
   }
 
+  async function handleCopyMarkdown() {
+    if (!explanation) return;
+    const md = explanationToMarkdown(
+      owner,
+      repo,
+      explanation,
+      treeData,
+      statusData,
+    );
+    try {
+      await navigator.clipboard.writeText(md);
+      setCopiedMarkdown(true);
+      setTimeout(() => setCopiedMarkdown(false), 2000);
+    } catch {
+      // Clipboard unavailable
+    }
+  }
+
+  function handleExportMarkdown() {
+    if (!explanation) return;
+    const md = explanationToMarkdown(
+      owner,
+      repo,
+      explanation,
+      treeData,
+      statusData,
+    );
+    const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${owner}-${repo}-overview.md`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
+
   return (
     <div className="mt-8 space-y-6">
       {/* Overview & Quick Jump Bar */}
       <section className="rounded-[var(--radius-md)] border border-border bg-bg-primary p-6">
-        <div className="flex flex-col gap-3 border-b border-border pb-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 className="text-lg font-semibold text-text-primary">
-              Repository Explanation
-            </h2>
-            <p className="mt-0.5 text-xs text-text-secondary">
-              RAG-grounded summary, tech stack, architecture, setup guide, and
-              key modules.
-            </p>
-          </div>
+        <div className="flex flex-col gap-3 border-b border-border pb-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <h2 className="text-lg font-semibold text-text-primary">
+                Repository Explanation
+              </h2>
+              <p className="mt-0.5 text-xs text-text-secondary">
+                RAG-grounded summary, tech stack, architecture, setup guide, and
+                key modules.
+              </p>
+              <div className="mt-1.5 min-h-[22px]">
+                {explanation ? (
+                  <span className="inline-block rounded-[var(--radius-sm)] border border-border bg-bg-secondary px-2 py-0.5 font-mono text-[11px] text-text-secondary">
+                    {explanation.cached ? "Cached" : "Generated"} • {explanation.model}
+                  </span>
+                ) : (
+                  <span className="inline-block rounded-[var(--radius-sm)] border border-border bg-bg-secondary px-2 py-0.5 font-mono text-[11px] text-text-secondary">
+                    Preparing structured overview...
+                  </span>
+                )}
+              </div>
+            </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {explanation && (
-              <span className="rounded-[var(--radius-sm)] border border-border bg-bg-secondary px-2 py-1 font-mono text-[11px] text-text-secondary">
-                {explanation.cached ? "Cached" : "Generated"} • {explanation.model}
-              </span>
-            )}
-            <button
-              type="button"
-              onClick={() => loadExplanation(true)}
-              disabled={explainLoading || regenerating}
-              className="inline-flex items-center gap-1.5 rounded-[var(--radius-md)] border border-border bg-bg-secondary px-3 py-1.5 text-xs font-medium text-text-primary transition-colors hover:bg-bg-tertiary disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-            >
-              <RefreshCw
-                size={13}
-                className={regenerating ? "animate-spin" : ""}
-                aria-hidden="true"
-              />
-              <span>{regenerating ? "Regenerating..." : "Regenerate"}</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleCopyMarkdown}
+                disabled={!explanation || explainLoading}
+                className="inline-flex items-center gap-1.5 rounded-[var(--radius-md)] border border-border bg-bg-secondary px-3 py-1.5 text-xs font-medium text-text-primary transition-colors hover:bg-bg-tertiary disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              >
+                {copiedMarkdown ? (
+                  <>
+                    <Check
+                      size={13}
+                      className="text-success"
+                      aria-hidden="true"
+                    />
+                    <span>Copied Markdown</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy size={13} aria-hidden="true" />
+                    <span>Copy Markdown</span>
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={handleExportMarkdown}
+                disabled={!explanation || explainLoading}
+                className="inline-flex items-center gap-1.5 rounded-[var(--radius-md)] border border-border bg-bg-secondary px-3 py-1.5 text-xs font-medium text-text-primary transition-colors hover:bg-bg-tertiary disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              >
+                <Download size={13} aria-hidden="true" />
+                <span>Export .md</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => loadExplanation(true)}
+                disabled={explainLoading || regenerating}
+                className="inline-flex items-center gap-1.5 rounded-[var(--radius-md)] border border-border bg-bg-secondary px-3 py-1.5 text-xs font-medium text-text-primary transition-colors hover:bg-bg-tertiary disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              >
+                <RefreshCw
+                  size={13}
+                  className={regenerating ? "animate-spin" : ""}
+                  aria-hidden="true"
+                />
+                <span>{regenerating ? "Regenerating..." : "Regenerate"}</span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -227,10 +310,10 @@ export function RepoExplanation({
           ))}
         </nav>
 
-        {/* Loading State for Explanation */}
+        {/* Loading State for Explanation with reserved skeleton heights to minimize CLS */}
         {explainLoading && (
           <div
-            className="mt-6 flex min-h-[220px] flex-col items-center justify-center rounded-[var(--radius-md)] border border-border bg-bg-secondary p-8 text-center"
+            className="mt-6 min-h-[480px] space-y-5 rounded-[var(--radius-md)] border border-border bg-bg-secondary p-6"
             aria-live="polite"
           >
             <div className="flex items-center gap-2.5 text-sm font-medium text-text-primary">
@@ -241,10 +324,19 @@ export function RepoExplanation({
               />
               <span>Analyzing codebase and synthesizing explanation...</span>
             </div>
-            <p className="mt-2 max-w-md text-xs text-text-secondary">
+            <p className="text-xs text-text-secondary">
               Retrieving README, dependencies, entry points, and architectural
               modules from ChromaDB.
             </p>
+            <div className="space-y-3 pt-2 animate-pulse" aria-hidden="true">
+              <div className="h-4 w-3/4 rounded bg-bg-tertiary" />
+              <div className="h-4 w-5/6 rounded bg-bg-tertiary" />
+              <div className="grid gap-3 pt-3 sm:grid-cols-2">
+                <div className="h-24 rounded-[var(--radius-md)] bg-bg-tertiary" />
+                <div className="h-24 rounded-[var(--radius-md)] bg-bg-tertiary" />
+              </div>
+              <div className="h-32 rounded-[var(--radius-md)] bg-bg-tertiary" />
+            </div>
           </div>
         )}
 
@@ -357,7 +449,7 @@ export function RepoExplanation({
                             onClick={(e) =>
                               onOpenCitation(cited, e.currentTarget)
                             }
-                            className="mt-2 inline-flex items-center gap-1 font-mono text-[11px] font-medium text-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-sm"
+                            className="mt-2 inline-flex items-center gap-1 font-mono text-[11px] font-medium text-accent-fg hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-sm"
                           >
                             <FileCode size={11} aria-hidden="true" />
                             <span>{cited.label}</span>
@@ -439,7 +531,7 @@ export function RepoExplanation({
                                     onClick={(e) =>
                                       onOpenCitation(cited, e.currentTarget)
                                     }
-                                    className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] border border-border bg-bg-secondary px-1.5 py-0.5 font-mono text-[10px] text-accent hover:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                                    className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] border border-border bg-bg-secondary px-1.5 py-0.5 font-mono text-[10px] text-accent-fg hover:border-accent-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                                   >
                                     <FileCode size={10} aria-hidden="true" />
                                     <span>{file}</span>
@@ -566,7 +658,7 @@ export function RepoExplanation({
                               onClick={(e) =>
                                 onOpenCitation(stepCitation, e.currentTarget)
                               }
-                              className="mt-2 inline-flex items-center gap-1 font-mono text-[11px] font-medium text-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-sm"
+                              className="mt-2 inline-flex items-center gap-1 font-mono text-[11px] font-medium text-accent-fg hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-sm"
                             >
                               <FileCode size={11} aria-hidden="true" />
                               <span>{stepCitation.label}</span>
@@ -702,7 +794,7 @@ export function RepoExplanation({
                             onClick={(e) =>
                               onOpenCitation(cited, e.currentTarget)
                             }
-                            className="mt-2 inline-flex items-center gap-1 font-mono text-[11px] font-medium text-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-sm"
+                            className="mt-2 inline-flex items-center gap-1 font-mono text-[11px] font-medium text-accent-fg hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-sm"
                           >
                             <FileCode size={11} aria-hidden="true" />
                             <span>{cited.label}</span>
@@ -745,15 +837,23 @@ export function RepoExplanation({
           </p>
         )}
 
-        <div className="mt-4">
+        <div className="mt-4 min-h-[220px]">
           {treeLoading && (
-            <div className="flex items-center gap-2 py-6 text-xs text-text-secondary">
-              <Loader2
-                size={14}
-                className="animate-spin text-accent"
-                aria-hidden="true"
-              />
-              <span>Loading repository folder structure...</span>
+            <div className="space-y-2.5 py-2" aria-live="polite">
+              <div className="flex items-center gap-2 text-xs text-text-secondary">
+                <Loader2
+                  size={14}
+                  className="animate-spin text-accent"
+                  aria-hidden="true"
+                />
+                <span>Loading repository folder structure...</span>
+              </div>
+              <div className="space-y-2 pt-2 animate-pulse" aria-hidden="true">
+                <div className="h-7 w-full rounded bg-bg-tertiary" />
+                <div className="h-5 w-2/3 rounded bg-bg-tertiary" />
+                <div className="h-5 w-1/2 rounded bg-bg-tertiary" />
+                <div className="h-5 w-3/5 rounded bg-bg-tertiary" />
+              </div>
             </div>
           )}
 

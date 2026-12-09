@@ -361,7 +361,7 @@ function CitationPanelBody({
                         aria-hidden="true"
                         className={`w-14 shrink-0 select-none pr-4 text-right tabular-nums ${
                           isHighlighted
-                            ? "font-semibold text-accent dark:text-accent-hover"
+                            ? "font-semibold text-accent-fg"
                             : "text-text-tertiary"
                         }`}
                       >

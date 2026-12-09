@@ -96,7 +96,7 @@ export function RepoStatusPanel({
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-xl font-semibold text-text-primary">
+            <h1 className="text-2xl font-bold tracking-tight text-text-primary sm:text-3xl">
               {repoId}
             </h1>
             <span
@@ -133,8 +133,9 @@ export function RepoStatusPanel({
               </span>
             )}
           </div>
-          <p className="mt-1 text-xs text-text-secondary">
-            Repository URL: https://github.com/{repoId}
+          <p className="mt-1.5 max-w-2xl text-sm text-text-secondary">
+            RAG overview, indexed folder tree, key modules, and citation-backed
+            chat for https://github.com/{repoId}
           </p>
         </div>
 
@@ -203,7 +204,7 @@ export function RepoStatusPanel({
             <span className="font-medium text-text-primary">
               {statusData?.message || STAGE_LABELS[currentStatus]}
             </span>
-            <span className="font-mono font-semibold text-accent tabular-nums">
+            <span className="font-mono font-semibold text-accent-fg tabular-nums">
               {progress}%
             </span>
           </div>

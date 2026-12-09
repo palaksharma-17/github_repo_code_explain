@@ -64,6 +64,161 @@ def seed(reset_existing: bool = True) -> None:
         repo_map=map_dict,
     )
 
+    demo_explanation = {
+        "repo_id": EVAL_REPO_ID,
+        "summary": (
+            "Lightweight Python user authentication service providing user registration, "
+            "bcrypt password hashing, JWT access tokens, and an in-memory user repository "
+            "[src/server.py#L5-L18] [src/auth.py#L6-L16]."
+        ),
+        "tech_stack": [
+            {
+                "name": "PyJWT",
+                "category": "Authentication",
+                "details": "Encodes and verifies HS256 JWT access tokens with 15-minute expiry.",
+                "citation": "src/auth.py#L1-L16",
+            },
+            {
+                "name": "bcrypt",
+                "category": "Security",
+                "details": "Salted password hashing and constant-time verification.",
+                "citation": "src/password.py#L1-L12",
+            },
+            {
+                "name": "Python dataclasses",
+                "category": "Domain Models",
+                "details": "Defines User, UserCreate, and UserResponse entities.",
+                "citation": "src/models.py#L4-L21",
+            },
+        ],
+        "architecture": {
+            "overview": (
+                "Layered service architecture where UserApp coordinates credential validation, "
+                "password hashing, JWT issuance, and persistence via UserRepository "
+                "[src/server.py#L5-L18]."
+            ),
+            "components": [
+                {
+                    "name": "Application Entrypoint (UserApp)",
+                    "responsibility": (
+                        "Orchestrates register() and login() workflows [src/server.py#L5-L18]."
+                    ),
+                    "files": ["src/server.py"],
+                },
+                {
+                    "name": "JWT Token Utility",
+                    "responsibility": (
+                        "Creates and decodes HS256 bearer tokens [src/auth.py#L6-L16]."
+                    ),
+                    "files": ["src/auth.py"],
+                },
+                {
+                    "name": "Password Security Module",
+                    "responsibility": (
+                        "Generates salted bcrypt hashes and checks credentials "
+                        "[src/password.py#L3-L12]."
+                    ),
+                    "files": ["src/password.py"],
+                },
+                {
+                    "name": "User Repository",
+                    "responsibility": (
+                        "In-memory dictionary CRUD store for User records [src/database.py#L4-L16]."
+                    ),
+                    "files": ["src/database.py", "src/models.py"],
+                },
+            ],
+            "data_flow": (
+                "UserApp.register() checks UserRepository.find_by_email() and hashes passwords "
+                "with hash_password(); UserApp.login() verifies credentials with verify_password() "
+                "and issues a JWT via create_access_token() [src/server.py#L9-L18]."
+            ),
+        },
+        "folder_structure_summary": (
+            "All modules live under src/, cleanly separated into models, database storage, "
+            "password hashing, JWT auth, and the UserApp entrypoint [src/server.py#L1-L4]."
+        ),
+        "how_to_run": {
+            "prerequisites": ["Python 3.11+"],
+            "env_vars": [],
+            "steps": [
+                {
+                    "title": "Instantiate UserApp from indexed modules",
+                    "command": "",
+                    "notes": (
+                        "No CLI script or dependency manifest is present in the indexed files; "
+                        "import UserApp from src/server.py after installing jwt and bcrypt "
+                        "[src/server.py#L5-L18]."
+                    ),
+                    "citation": "src/server.py#L5-L18",
+                }
+            ],
+        },
+        "key_modules": [
+            {
+                "file_path": "src/server.py",
+                "start_line": 5,
+                "end_line": 18,
+                "title": "UserApp Service Entrypoint",
+                "description": "Implements register() and login() workflows.",
+            },
+            {
+                "file_path": "src/auth.py",
+                "start_line": 6,
+                "end_line": 16,
+                "title": "JWT Token Creation & Verification",
+                "description": "Signs and decodes HS256 JWT tokens.",
+            },
+            {
+                "file_path": "src/password.py",
+                "start_line": 3,
+                "end_line": 12,
+                "title": "bcrypt Password Hashing",
+                "description": "Salted hashing and verification helpers.",
+            },
+            {
+                "file_path": "src/database.py",
+                "start_line": 4,
+                "end_line": 16,
+                "title": "In-Memory UserRepository",
+                "description": "Stores, queries, and deletes User entities.",
+            },
+        ],
+        "notable_dependencies": [
+            {
+                "name": "PyJWT (jwt)",
+                "version": "declared via import",
+                "purpose": "Encodes and decodes HS256 JWT access tokens.",
+                "citation": "src/auth.py#L1-L16",
+            },
+            {
+                "name": "bcrypt",
+                "version": "declared via import",
+                "purpose": "Hashes and verifies user passwords safely.",
+                "citation": "src/password.py#L1-L12",
+            },
+        ],
+        "suggested_questions": [
+            "How does create_access_token compute expiration in src/auth.py?",
+            "How does UserApp.login validate credentials in src/server.py?",
+            "What methods does UserRepository expose in src/database.py?",
+        ],
+        "citations": [
+            {
+                "file_path": f.path,
+                "start_line": 1,
+                "end_line": len(f.content.splitlines()),
+                "label": f"{f.path}#L1-L{len(f.content.splitlines())}",
+                "snippet": f.content,
+                "commit_sha": commit_sha,
+            }
+            for f in EVAL_REPO_FILES
+        ],
+        "model": settings.CLAUDE_MODEL,
+        "cached": True,
+    }
+    metadata_store.save_explanation(EVAL_REPO_ID, demo_explanation)
+
     print(
         f"Seeded {len(all_chunks)} chunks and {len(EVAL_REPO_FILES)} files "
         f"for {EVAL_REPO_ID} using {embedder.model_name} (dim={embedder.dimension})."

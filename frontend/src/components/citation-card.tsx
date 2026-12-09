@@ -67,11 +67,11 @@ export function CitationCard({
           onClick={handleTriggerClick}
           aria-haspopup="dialog"
           aria-label={`${citation.file_path}:${lineRangeText} - inspect source code in viewer`}
-          className="flex items-center gap-1.5 min-w-0 font-mono text-left text-text-primary transition-colors duration-150 hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-sm px-1 py-0.5"
+          className="flex items-center gap-1.5 min-w-0 font-mono text-left text-text-primary transition-colors duration-150 hover:text-accent-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-sm px-1 py-0.5"
         >
           <FileCode
             size={14}
-            className="shrink-0 text-text-tertiary transition-colors duration-150 group-hover:text-accent"
+            className="shrink-0 text-text-tertiary transition-colors duration-150 group-hover:text-accent-fg"
             aria-hidden="true"
           />
           <span
@@ -80,7 +80,7 @@ export function CitationCard({
           >
             {citation.file_path}
           </span>
-          <span className="shrink-0 text-text-tertiary transition-colors duration-150 group-hover:text-accent">
+          <span className="shrink-0 text-text-tertiary transition-colors duration-150 group-hover:text-accent-fg">
             :{lineRangeText}
           </span>
         </button>
@@ -93,7 +93,7 @@ export function CitationCard({
               onClick={handleTriggerClick}
               aria-haspopup="dialog"
               aria-label={`Inspect ${citation.file_path}:${lineRangeText}`}
-              className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] border border-border-strong bg-bg-primary px-2 py-1 text-[11px] font-medium text-text-primary transition-colors duration-150 hover:border-accent hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] border border-border-strong bg-bg-primary px-2 py-1 text-[11px] font-medium text-text-primary transition-colors duration-150 hover:border-accent-fg hover:text-accent-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               <PanelRightOpen size={12} aria-hidden="true" />
               <span>Inspect</span>

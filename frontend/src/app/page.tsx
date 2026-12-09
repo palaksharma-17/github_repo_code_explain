@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Header } from "@/components/header";
 import { Footer } from "@/components/footer";
+import { IndexedReposList } from "@/components/indexed-repos-list";
 import { RepoForm } from "@/components/repo-form";
 
 export const metadata: Metadata = {
@@ -37,19 +38,19 @@ export default function Home() {
             <span>First time? Try an example repository:</span>
             <Link
               href="/repos/demo-corp/user-service"
-              className="rounded-full border border-border bg-bg-secondary px-3 py-1 font-mono text-[11px] text-text-primary transition-colors hover:border-accent/50 hover:text-accent"
+              className="rounded-full border border-border bg-bg-secondary px-3 py-1 font-mono text-[11px] text-text-primary transition-colors hover:border-accent-fg/60 hover:text-accent-fg"
             >
               demo-corp/user-service
             </Link>
             <Link
               href="/repos/pallets/flask"
-              className="rounded-full border border-border bg-bg-secondary px-3 py-1 font-mono text-[11px] text-text-primary transition-colors hover:border-accent/50 hover:text-accent"
+              className="rounded-full border border-border bg-bg-secondary px-3 py-1 font-mono text-[11px] text-text-primary transition-colors hover:border-accent-fg/60 hover:text-accent-fg"
             >
               pallets/flask
             </Link>
             <Link
               href="/repos"
-              className="rounded-full border border-border bg-bg-secondary px-3 py-1 text-[11px] text-text-secondary transition-colors hover:border-accent/50 hover:text-accent"
+              className="rounded-full border border-border bg-bg-secondary px-3 py-1 text-[11px] text-text-secondary transition-colors hover:border-accent-fg/60 hover:text-accent-fg"
             >
               View Indexed Repos
             </Link>
@@ -101,6 +102,13 @@ export default function Home() {
                 </p>
               </li>
             </ol>
+          </div>
+        </section>
+
+        {/* Live indexed repositories directory (placed below fold for zero CLS on hero) */}
+        <section className="border-t border-border px-6 py-12">
+          <div className="mx-auto max-w-3xl">
+            <IndexedReposList />
           </div>
         </section>
       </main>

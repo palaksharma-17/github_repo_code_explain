@@ -57,10 +57,19 @@ export default function RepoPage({ params }: PageProps) {
       <main className="flex flex-1 flex-col">
         <Suspense
           fallback={
-            <div className="flex flex-1 items-center justify-center p-12">
-              <span className="text-xs text-text-secondary">
-                Loading repository...
-              </span>
+            <div className="mx-auto w-full max-w-4xl px-6 py-8">
+              <div className="mb-6 h-4 w-24 rounded bg-bg-tertiary" />
+              <div className="min-h-[980px] space-y-6">
+                <div className="rounded-[var(--radius-md)] border border-border bg-bg-secondary p-5">
+                  <div className="h-7 w-56 animate-pulse rounded bg-bg-tertiary" />
+                  <div className="mt-2 h-4 w-72 animate-pulse rounded bg-bg-tertiary" />
+                </div>
+                <div className="min-h-[540px] rounded-[var(--radius-md)] border border-border bg-bg-primary p-6">
+                  <span className="text-xs text-text-secondary">
+                    Loading repository details...
+                  </span>
+                </div>
+              </div>
             </div>
           }
         >

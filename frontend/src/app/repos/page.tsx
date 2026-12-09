@@ -50,14 +50,14 @@ export default function ReposIndexPage() {
             <span>Examples: </span>
             <Link
               href="/repos/pallets/flask"
-              className="text-accent underline underline-offset-2 hover:text-accent-hover"
+              className="text-accent-fg underline underline-offset-2 hover:opacity-90"
             >
               pallets/flask
             </Link>
             <span className="mx-2">•</span>
             <Link
               href="/repos/demo-corp/user-service"
-              className="text-accent underline underline-offset-2 hover:text-accent-hover"
+              className="text-accent-fg underline underline-offset-2 hover:opacity-90"
             >
               demo-corp/user-service
             </Link>

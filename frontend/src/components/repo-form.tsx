@@ -18,9 +18,32 @@ export function RepoForm() {
       return "The repository URL field is empty. Please enter a public GitHub repository link (e.g. 'https://github.com/owner/repo') or shorthand 'owner/repo'.";
     }
 
-    // Basic heuristic: must have at least one slash or be a github url
-    if (!trimmed.includes("/")) {
-      return "The input entered does not contain an owner and repository. Please enter in the format 'owner/repo' or 'https://github.com/owner/repo'.";
+    if (/\s/.test(trimmed)) {
+      return "Repository URLs cannot contain spaces. Use 'https://github.com/owner/repo' or 'owner/repo'.";
+    }
+
+    if (trimmed.includes("://")) {
+      try {
+        const parsed = new URL(trimmed);
+        if (
+          parsed.hostname !== "github.com" &&
+          parsed.hostname !== "www.github.com"
+        ) {
+          return `Unsupported host '${parsed.hostname}'. Only github.com repository URLs are supported.`;
+        }
+        const segments = parsed.pathname.split("/").filter(Boolean);
+        if (segments.length < 2) {
+          return "The GitHub URL is missing the repository name. Use 'https://github.com/owner/repo'.";
+        }
+        return null;
+      } catch {
+        return "Malformed repository URL. Use 'https://github.com/owner/repo' or 'owner/repo'.";
+      }
+    }
+
+    const parts = trimmed.replace(/^\/+|\/+$/g, "").split("/");
+    if (parts.length !== 2 || !parts[0] || !parts[1]) {
+      return "Enter either a full GitHub URL ('https://github.com/owner/repo') or exact 'owner/repo' shorthand.";
     }
 
     return null;

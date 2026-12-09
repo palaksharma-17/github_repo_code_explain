@@ -1,16 +1,44 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { AlertCircle, ArrowLeft, Loader2, RefreshCw } from "lucide-react";
 import { getRepoStatus, submitRepo } from "@/lib/api";
 import { type AppErrorInfo, categorizeError } from "@/lib/error-utils";
 import type { Citation, StatusResponse } from "@/lib/types";
-import { CitationPanel } from "@/components/citation-panel";
 import { ErrorBoundary } from "@/components/error-boundary";
-import { QASection } from "@/components/qa-section";
-import { RepoExplanation } from "@/components/repo-explanation";
 import { RepoStatusPanel } from "@/components/repo-status-panel";
+
+const RepoExplanation = dynamic(
+  () =>
+    import("@/components/repo-explanation").then((mod) => mod.RepoExplanation),
+  {
+    loading: () => (
+      <div className="mt-8 space-y-6">
+        <div className="rounded-[var(--radius-md)] border border-border bg-bg-primary p-6">
+          <div className="h-6 w-48 animate-pulse rounded bg-bg-tertiary" />
+          <div className="mt-6 min-h-[480px] rounded-[var(--radius-md)] border border-border bg-bg-secondary p-6 animate-pulse" />
+        </div>
+        <div className="min-h-[260px] rounded-[var(--radius-md)] border border-border bg-bg-secondary p-6 animate-pulse" />
+      </div>
+    ),
+  },
+);
+
+const QASection = dynamic(
+  () => import("@/components/qa-section").then((mod) => mod.QASection),
+  {
+    loading: () => (
+      <div className="mt-8 min-h-[260px] rounded-[var(--radius-md)] border border-border bg-bg-primary p-6 animate-pulse" />
+    ),
+  },
+);
+
+const CitationPanel = dynamic(
+  () => import("@/components/citation-panel").then((mod) => mod.CitationPanel),
+  { ssr: false },
+);
 
 interface RepoClientProps {
   owner: string;
@@ -137,26 +165,69 @@ export function RepoClient({ owner, repo }: RepoClientProps) {
       </div>
 
       {loading && (
-        <div
-          className="flex min-h-[580px] flex-col items-center justify-center rounded-[var(--radius-md)] border border-border bg-bg-secondary p-12 text-center"
-          aria-live="polite"
-        >
-          <div className="flex items-center gap-3 text-sm text-text-primary">
-            <Loader2
-              size={18}
-              className="animate-spin text-accent"
-              aria-hidden="true"
-            />
-            <span className="font-medium">
-              Loading repository details for {repoId}...
-            </span>
-          </div>
-          {isSlowNetwork && (
-            <p className="mt-2 text-xs text-text-secondary">
-              Taking longer than usual. The connection appears slow; please wait
-              or check your network.
+        <div className="min-h-[980px] space-y-6" aria-live="polite">
+          {/* Immediate SSR semantic repo header so LCP paints cleanly without waiting for /status */}
+          <section className="rounded-[var(--radius-md)] border border-border bg-bg-secondary p-5">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="text-2xl font-bold tracking-tight text-text-primary sm:text-3xl">
+                    {repoId}
+                  </h1>
+                  <span className="inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] border border-border bg-bg-primary px-2 py-0.5 text-xs font-medium text-text-secondary">
+                    <Loader2
+                      size={12}
+                      className="animate-spin text-accent"
+                      aria-hidden="true"
+                    />
+                    <span>CONNECTING</span>
+                  </span>
+                </div>
+                <p className="mt-1.5 max-w-2xl text-sm text-text-secondary">
+                  RAG overview, indexed folder tree, key modules, and citation-backed
+                  chat for https://github.com/{repoId}
+                </p>
+                {isSlowNetwork && (
+                  <p className="mt-1.5 text-xs text-text-secondary">
+                    Taking longer than usual. The connection appears slow;
+                    please wait or check your network.
+                  </p>
+                )}
+              </div>
+              <div className="h-8 w-44 animate-pulse rounded-[var(--radius-md)] bg-bg-tertiary" />
+            </div>
+          </section>
+
+          {/* Reserved explanation + folder tree + Q&A skeletons to keep CLS = 0 */}
+          <div className="rounded-[var(--radius-md)] border border-border bg-bg-primary p-6">
+            <h2 className="text-lg font-semibold text-text-primary">
+              Repository Explanation
+            </h2>
+            <p className="mt-0.5 text-xs text-text-secondary">
+              RAG-grounded summary, tech stack, architecture, setup guide, and
+              key modules.
             </p>
-          )}
+            <div
+              className="mt-6 min-h-[480px] space-y-4 rounded-[var(--radius-md)] border border-border bg-bg-secondary p-6 animate-pulse"
+              aria-hidden="true"
+            >
+              <div className="h-4 w-3/4 rounded bg-bg-tertiary" />
+              <div className="h-4 w-2/3 rounded bg-bg-tertiary" />
+              <div className="grid gap-3 pt-4 sm:grid-cols-2">
+                <div className="h-24 rounded-[var(--radius-md)] bg-bg-tertiary" />
+                <div className="h-24 rounded-[var(--radius-md)] bg-bg-tertiary" />
+              </div>
+              <div className="h-32 rounded-[var(--radius-md)] bg-bg-tertiary" />
+            </div>
+          </div>
+
+          <div
+            className="min-h-[260px] rounded-[var(--radius-md)] border border-border bg-bg-secondary p-6 animate-pulse"
+            aria-hidden="true"
+          >
+            <div className="h-4 w-40 rounded bg-bg-tertiary" />
+            <div className="mt-4 h-40 w-full rounded bg-bg-tertiary" />
+          </div>
         </div>
       )}
 
@@ -237,9 +308,9 @@ export function RepoClient({ owner, repo }: RepoClientProps) {
         </div>
       )}
 
-      {/* Main repository panels with localized Error Boundaries */}
+      {/* Main repository panels with reserved height + localized Error Boundaries */}
       {statusData && (
-        <>
+        <div className="min-h-[980px]">
           <ErrorBoundary componentName="Repository Status Panel">
             <RepoStatusPanel
               statusData={statusData}
@@ -257,6 +328,7 @@ export function RepoClient({ owner, repo }: RepoClientProps) {
                   key={repoId}
                   owner={owner}
                   repo={repo}
+                  statusData={statusData}
                   onOpenCitation={handleOpenCitation}
                   onSuggestedQuestions={setSuggestedQuestions}
                 />
@@ -310,7 +382,7 @@ export function RepoClient({ owner, repo }: RepoClientProps) {
               </p>
             </div>
           )}
-        </>
+        </div>
       )}
 
       {/* Shared Side Panel / Bottom Sheet Citation & Source File Viewer */}

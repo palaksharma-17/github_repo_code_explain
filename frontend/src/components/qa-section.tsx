@@ -5,6 +5,7 @@ import {
   AlertCircle,
   Check,
   Copy,
+  Download,
   Loader2,
   MessageSquare,
   RotateCcw,
@@ -14,6 +15,7 @@ import {
 } from "lucide-react";
 import { streamAsk } from "@/lib/sse";
 import { categorizeError } from "@/lib/error-utils";
+import { chatToMarkdown } from "@/lib/export-markdown";
 import type { ChatMessage, Citation } from "@/lib/types";
 import { CitationCard } from "@/components/citation-card";
 import { MarkdownAnswer } from "@/components/markdown-answer";
@@ -53,6 +55,7 @@ export function QASection({
   const [question, setQuestion] = useState("");
   const [messages, setMessages] = useState<ChatTurn[]>([]);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [copiedThread, setCopiedThread] = useState(false);
 
   const abortControllerRef = useRef<AbortController | null>(null);
   const turnCounterRef = useRef(0);
@@ -225,6 +228,36 @@ export function QASection({
     setMessages([]);
   }
 
+  const exportableTurns = messages.filter(
+    (m) => !m.isStreaming && !m.error && m.content.trim().length > 0,
+  );
+
+  async function handleCopyThreadMarkdown() {
+    if (exportableTurns.length === 0) return;
+    const md = chatToMarkdown(owner, repo, exportableTurns, commitSha, branch);
+    try {
+      await navigator.clipboard.writeText(md);
+      setCopiedThread(true);
+      setTimeout(() => setCopiedThread(false), 2000);
+    } catch {
+      // Clipboard unavailable
+    }
+  }
+
+  function handleExportThreadMarkdown() {
+    if (exportableTurns.length === 0) return;
+    const md = chatToMarkdown(owner, repo, exportableTurns, commitSha, branch);
+    const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${owner}-${repo}-chat.md`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
+
   return (
     <section
       id="section-chat"
@@ -249,14 +282,45 @@ export function QASection({
         </div>
 
         {messages.length > 0 && (
-          <button
-            type="button"
-            onClick={handleClearChat}
-            className="inline-flex items-center gap-1.5 self-start rounded-[var(--radius-md)] border border-border bg-bg-secondary px-3 py-1.5 text-xs font-medium text-text-secondary transition-colors hover:bg-bg-tertiary hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-          >
-            <Trash2 size={12} aria-hidden="true" />
-            <span>Clear Chat</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 self-start">
+            {exportableTurns.length > 0 && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleCopyThreadMarkdown}
+                  className="inline-flex items-center gap-1.5 rounded-[var(--radius-md)] border border-border bg-bg-secondary px-3 py-1.5 text-xs font-medium text-text-secondary transition-colors hover:bg-bg-tertiary hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                >
+                  {copiedThread ? (
+                    <>
+                      <Check size={12} className="text-success" aria-hidden="true" />
+                      <span>Copied Markdown</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy size={12} aria-hidden="true" />
+                      <span>Copy Markdown</span>
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportThreadMarkdown}
+                  className="inline-flex items-center gap-1.5 rounded-[var(--radius-md)] border border-border bg-bg-secondary px-3 py-1.5 text-xs font-medium text-text-secondary transition-colors hover:bg-bg-tertiary hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                >
+                  <Download size={12} aria-hidden="true" />
+                  <span>Export .md</span>
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={handleClearChat}
+              className="inline-flex items-center gap-1.5 rounded-[var(--radius-md)] border border-border bg-bg-secondary px-3 py-1.5 text-xs font-medium text-text-secondary transition-colors hover:bg-bg-tertiary hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              <Trash2 size={12} aria-hidden="true" />
+              <span>Clear Chat</span>
+            </button>
+          </div>
         )}
       </div>
 

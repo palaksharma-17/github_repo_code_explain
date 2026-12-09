@@ -73,7 +73,7 @@ function TreeBranch({
             )
           }
           style={{ paddingLeft: `${depth * 16 + 8}px` }}
-          className="flex w-full items-center justify-between gap-2 rounded-[var(--radius-sm)] py-1.5 pr-2 text-left font-mono text-xs text-text-primary transition-colors hover:bg-bg-tertiary hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          className="flex w-full items-center justify-between gap-2 rounded-[var(--radius-sm)] py-1.5 pr-2 text-left font-mono text-xs text-text-primary transition-colors hover:bg-bg-tertiary hover:text-accent-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
           <span className="flex min-w-0 items-center gap-1.5">
             <FileCode

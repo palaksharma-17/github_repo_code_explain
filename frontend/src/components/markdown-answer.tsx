@@ -133,7 +133,7 @@ export function MarkdownAnswer({
                   <button
                     type="button"
                     onClick={(e) => onOpenCitation(parsed, e.currentTarget)}
-                    className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] border border-border bg-bg-primary px-1.5 py-0.5 font-mono text-[11px] font-medium text-accent transition-colors hover:border-accent hover:bg-bg-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                    className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] border border-border bg-bg-primary px-1.5 py-0.5 font-mono text-[11px] font-medium text-accent-fg transition-colors hover:border-accent-fg hover:bg-bg-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                   >
                     <FileCode size={11} aria-hidden="true" />
                     <span>{parsed.label}</span>
@@ -159,7 +159,7 @@ export function MarkdownAnswer({
                   <button
                     type="button"
                     onClick={(e) => onOpenCitation(parsed, e.currentTarget)}
-                    className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] border border-border bg-bg-primary px-1.5 py-0.5 font-mono text-[11px] font-medium text-accent transition-colors hover:border-accent hover:bg-bg-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                    className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] border border-border bg-bg-primary px-1.5 py-0.5 font-mono text-[11px] font-medium text-accent-fg transition-colors hover:border-accent-fg hover:bg-bg-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                   >
                     <FileCode size={11} aria-hidden="true" />
                     <span>{children}</span>
@@ -172,7 +172,7 @@ export function MarkdownAnswer({
                 href={targetHref}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-accent underline underline-offset-2 hover:text-accent-hover"
+                className="text-accent-fg underline underline-offset-2 hover:opacity-90"
               >
                 {children}
               </a>
