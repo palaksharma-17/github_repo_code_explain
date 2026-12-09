@@ -30,8 +30,8 @@ RUN pip install --no-cache-dir --upgrade pip setuptools wheel && \
 COPY app/ app/
 COPY scripts/ scripts/
 
-# Create data directory for ChromaDB and give ownership to appuser
-RUN mkdir -p /app/chroma_data && \
+# Create data and model cache directories and give ownership to appuser
+RUN mkdir -p /app/chroma_data /app/.cache/huggingface && \
     chown -R appuser:appuser /app
 
 USER appuser
