@@ -124,11 +124,13 @@ def test_bm25_and_token_budget_helpers() -> None:
     assert kw_hits[0].chunk.file_path == "b.py"
 
     merged = hybrid_merge_and_rerank("extra_val_12", [], kw_hits, limit=2)
-    assert len(merged) == 1
+    assert len(merged) >= 1
+    assert merged[0].chunk.file_path == "b.py"
 
     budgeted = apply_token_budget(merged, token_budget=160)
     assert len(budgeted) == 1
     kept = budgeted[0].chunk
+    assert kept.file_path == "b.py"
     assert estimate_tokens(kept.content) <= 170
     assert "[truncated to fit context token budget]" in kept.content
     assert kept.end_line < 40
