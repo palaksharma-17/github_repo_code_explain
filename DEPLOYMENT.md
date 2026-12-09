@@ -97,6 +97,24 @@ Both production images use multi-stage builds and non-root execution:
    }
    ```
 
+### Option D: Railway (Backend + Optional Frontend Monorepo Services)
+
+Railway cannot auto-detect an application at the repository root `/` because this is a monorepo (`backend/` + `frontend/`), which causes `Railpack failed to prepare the build` unless each service points to its subdirectory:
+
+1. **Backend Service (`backend/`):**
+   - In the Railway service **Settings** -> **Source**, set **Root Directory** to `/backend` (Railway automatically detects [backend/Dockerfile](backend/Dockerfile) and builds with Docker instead of Railpack).
+   - Under **Settings** -> **Deploy**, set **Healthcheck Path** to `/health`.
+   - Under **Networking**, click **Generate Domain** and copy the public `https://...up.railway.app` URL.
+   - Add required **Variables**:
+     - `ANTHROPIC_API_KEY`: `sk-ant-...`
+     - `GITHUB_TOKEN`: `ghp_...` (required key in `Settings`; pass a PAT for 5,000 req/hr quota)
+     - `ALLOWED_ORIGINS`: JSON array matching your frontend URL, e.g. `["https://your-frontend.up.railway.app"]`
+     - **Low-memory Free/Trial fallback (512 MB–1 GB RAM):** set `EMBEDDING_MODEL=local-feature` if `all-MiniLM-L6-v2` exceeds service RAM.
+     - **If attaching a Railway Volume at `/app/chroma_data`:** also set `RAILWAY_RUN_UID=0` (Railway mounts volumes as `root`, whereas `backend/Dockerfile` runs as non-root `appuser`).
+2. **Frontend Service (deploy on Vercel above, OR add a 2nd Railway Service):**
+   - Create a second service from the same GitHub repo and set **Root Directory** to `/frontend` (uses [frontend/Dockerfile](frontend/Dockerfile)).
+   - Under **Variables**, set `NEXT_PUBLIC_API_URL` to the backend public domain (no trailing slash) and `NEXT_PUBLIC_SITE_URL` to the frontend public domain, then trigger a redeploy so Next.js bakes `NEXT_PUBLIC_API_URL` into the build.
+
 ---
 
 ## 4. Pre-Deployment Verification Checklist
