@@ -14,5 +14,5 @@ if (!rawApiUrl) {
   );
 }
 
-/** Base URL for the FastAPI backend, without a trailing slash. */
-export const API_URL: string = rawApiUrl;
+/** Base URL for the FastAPI backend, normalized without a trailing slash. */
+export const API_URL: string = rawApiUrl.trim().replace(/\/+$/, "");

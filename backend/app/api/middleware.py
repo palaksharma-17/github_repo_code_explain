@@ -98,6 +98,14 @@ class InMemoryRateLimiter:
         self._history.clear()
 
 
+def _extract_client_ip(request: Request) -> str:
+    """Resolve client IP, respecting X-Forwarded-For behind reverse proxies."""
+    forwarded_for = request.headers.get("x-forwarded-for")
+    if forwarded_for:
+        return forwarded_for.split(",")[0].strip()
+    return request.client.host if request.client else "127.0.0.1"
+
+
 class RateLimitMiddleware(BaseHTTPMiddleware):
     """Enforce per-IP request frequency caps."""
 
@@ -106,19 +114,12 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         self.limiter = limiter
 
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
-        # Health check probe is always permitted
-        if request.url.path == "/health":
+        # Health & readiness probes are always permitted
+        if request.url.path in ("/health", "/health/ready"):
             return await call_next(request)
 
         limiter = getattr(request.app.state, "rate_limiter", self.limiter)
-
-        # Determine client IP (checking X-Forwarded-For if behind proxy)
-        forwarded_for = request.headers.get("x-forwarded-for")
-        client_ip = (
-            forwarded_for.split(",")[0].strip()
-            if forwarded_for
-            else (request.client.host if request.client else "127.0.0.1")
-        )
+        client_ip = _extract_client_ip(request)
 
         allowed, retry_after = limiter.is_allowed(client_ip)
         if not allowed:
@@ -141,7 +142,7 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
 
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         start_time = time.perf_counter()
-        client_ip = request.client.host if request.client else "unknown"
+        client_ip = _extract_client_ip(request)
         safe_path = self._sanitize_path(str(request.url.path))
 
         response = await call_next(request)

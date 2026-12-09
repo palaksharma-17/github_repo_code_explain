@@ -14,24 +14,29 @@ A RAG-powered backend service that indexes GitHub repositories and answers techn
 ---
 
 ## Directory Structure
-```
+```text
 backend/
 ├── app/
-│   ├── main.py             # FastAPI app & /health endpoint
-│   ├── core/
-│   │   ├── config.py       # Pydantic Settings configuration
-│   ├── ingestion/          # GitHub repo fetching & file tree processing
-│   ├── chunking/           # Source code chunker with line tracking
-│   ├── embeddings/         # Embedding interfaces & implementations
-│   ├── vectorstore/        # Vector store interfaces & ChromaDB
-│   ├── retrieval/          # Semantic code search & ranking
-│   ├── generation/         # Claude prompt synthesis & citations
-│   └── api/                # API route handlers & schemas
-├── tests/                  # Unit and integration tests
+│   ├── main.py             # FastAPI app, CORS, /health & /health/ready endpoints
+│   ├── core/               # Pydantic Settings & domain models
+│   ├── ingestion/          # GitHub fetcher, SHA dedupe, secrets scanner, metadata
+│   ├── chunking/           # Tree-sitter AST chunker, doc/config split, repo map, diagrams
+│   ├── embeddings/         # sentence-transformers & offline local feature embedder
+│   ├── vectorstore/        # Abstract interface & persistent ChromaDB store
+│   ├── retrieval/          # Hybrid BM25+vector RRF search, prompt hygiene, explain service
+│   ├── generation/         # Anthropic Claude async & streaming client
+│   └── api/                # Routes, schemas, DI providers, security middleware
+├── scripts/                # seed_demo.py & evaluate.py benchmark
+├── tests/                  # Pytest unit & integration suite
 ├── .env.example            # Environment configuration template
-├── .gitignore              # Git ignore file (excludes secrets & Chroma data)
-├── pyproject.toml          # Project dependencies, Ruff & Pytest configs
-└── README.md               # Run instructions & documentation
+├── .dockerignore           # Excludes caches, .env, .venv, and tests from Docker context
+├── .gitignore              # Git ignore file (excludes secrets, .venv, chroma_data)
+├── Dockerfile              # Multi-stage slim Python container running as non-root appuser
+├── fly.toml                # Fly.io service + Chroma volume configuration
+├── pyproject.toml          # Dependencies, Ruff, Mypy & Pytest settings
+├── DEPLOYMENT.md           # Backend deployment reference (see also ../DEPLOYMENT.md)
+├── SECURITY.md             # Security architecture & threat review
+└── README.md               # This file
 ```
 
 ---
@@ -82,13 +87,14 @@ API documentation is automatically available at:
 .venv\Scripts\pytest.exe -v
 ```
 
-### Run Ruff (Linter & Formatter)
+### Run Ruff & Mypy
 ```powershell
-# Check for lint errors
+# Check lint errors and formatting
 .venv\Scripts\ruff.exe check .
-
-# Check formatting
 .venv\Scripts\ruff.exe format --check .
+
+# Strict type checking
+.venv\Scripts\mypy.exe app
 ```
 
 ---
@@ -109,6 +115,6 @@ Criteria:
 
 ## Security & Deployment
 
-- **Security Review:** Detailed in [`SECURITY.md`](file:///c:/github_codeexplainer/backend/SECURITY.md) covering SSRF defense, prompt injection isolation, automated secrets scanning, path traversal rejection, and resource limits.
-- **Production Deployment:** Detailed in [`DEPLOYMENT.md`](file:///c:/github_codeexplainer/backend/DEPLOYMENT.md) including complete environment variable documentation, Dockerfile usage, and Docker Compose configurations.
+- **Security Review:** See [SECURITY.md](SECURITY.md) covering SSRF defense, XML delimiter prompt-injection isolation, automated secrets redaction, path traversal rejection, and rate/payload limits.
+- **Deployment Guide:** See [DEPLOYMENT.md](DEPLOYMENT.md) and the full-stack guide in [../DEPLOYMENT.md](../DEPLOYMENT.md) (Vercel, Render, Fly.io, and Docker Compose).
 

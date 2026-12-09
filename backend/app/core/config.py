@@ -1,9 +1,11 @@
 """Application configuration loaded from environment variables."""
 
+import json
 from functools import lru_cache
+from typing import Annotated, Any
 
-from pydantic import Field
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 PLACEHOLDER_PREFIXES = (
     "ghp_your_",
@@ -82,11 +84,28 @@ class Settings(BaseSettings):
         description="Maximum total source bytes to ingest per repository",
     )
 
-    # CORS origins
-    ALLOWED_ORIGINS: list[str] = Field(
+    # CORS origins (accepts JSON array or comma-separated URLs)
+    ALLOWED_ORIGINS: Annotated[list[str], NoDecode] = Field(
         default=["*"],
         description="Allowed CORS origins list",
     )
+
+    @field_validator("ALLOWED_ORIGINS", mode="before")
+    @classmethod
+    def parse_allowed_origins(cls, value: Any) -> list[str]:
+        """Support JSON arrays (e.g. '[\"https://a.com\"]') or comma-separated strings."""
+        if isinstance(value, list):
+            return [str(v).strip() for v in value if str(v).strip()]
+        if isinstance(value, str):
+            trimmed = value.strip()
+            if not trimmed:
+                return ["*"]
+            if trimmed.startswith("["):
+                parsed = json.loads(trimmed)
+                if isinstance(parsed, list):
+                    return [str(v).strip() for v in parsed if str(v).strip()]
+            return [item.strip() for item in trimmed.split(",") if item.strip()]
+        return ["*"]
 
     @property
     def effective_github_token(self) -> str:

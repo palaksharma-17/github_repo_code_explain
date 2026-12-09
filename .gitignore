@@ -16,6 +16,7 @@ venv/
 *.py[cod]
 *$py.class
 *.so
+*.egg-info/
 .Python
 
 # Testing & Quality

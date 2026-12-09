@@ -1,47 +1,23 @@
-# Deployment and Custom Domain Setup
+# Frontend Deployment Guide
 
-This guide documents deploying the Next.js frontend with HTTPS on a custom domain, satisfying Launch Gate Rule 1.
+For the full-stack deployment guide covering **Vercel**, **Render**, **Fly.io**, and **Docker Compose + Reverse Proxy**, see [../DEPLOYMENT.md](../DEPLOYMENT.md).
 
 ## Environment Variables
 
-Configure the following variables in your deployment environment:
+Configure the following build/runtime variables (note `NEXT_PUBLIC_*` variables are baked at build time in Next.js):
 
 | Variable | Description | Example |
 |---|---|---|
-| `NEXT_PUBLIC_API_URL` | Base URL of the FastAPI backend | `https://api.yourdomain.com` |
+| `NEXT_PUBLIC_API_URL` | Public HTTPS base URL of the FastAPI backend (trailing slashes automatically normalized) | `https://api.yourdomain.com` |
 | `NEXT_PUBLIC_SITE_URL` | Canonical public URL of the frontend | `https://yourdomain.com` |
 
-## Option A: Vercel (Recommended for Next.js)
+## Vercel Setup ([vercel.json](vercel.json))
 
-1. Import the `frontend` folder into Vercel.
-2. In **Project Settings > Environment Variables**, add:
-   - `NEXT_PUBLIC_API_URL`: `https://api.yourdomain.com`
-   - `NEXT_PUBLIC_SITE_URL`: `https://yourdomain.com`
-3. In **Project Settings > Domains**, add your custom domain (for example, `yourdomain.com`).
-4. Configure DNS records with your registrar:
-   - Type: `A` or `CNAME` pointing to Vercel's edge network.
-5. Vercel automatically provisions and renews SSL certificates via Let's Encrypt over HTTPS.
+1. Import this repository in Vercel with **Root Directory** set to `frontend`.
+2. Add `NEXT_PUBLIC_API_URL` and `NEXT_PUBLIC_SITE_URL` under **Project Settings -> Environment Variables**.
+3. Ensure the backend `ALLOWED_ORIGINS` includes your Vercel domain (`https://your-app.vercel.app`).
+4. `vercel.json` sets `framework: "nextjs"` and production HTTP security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`).
 
-## Option B: Docker Container with Caddy (Automated HTTPS)
+## Standalone Docker Build ([Dockerfile](Dockerfile))
 
-For self-hosted deployments using `docker-compose.yml`, run Caddy as a reverse proxy:
-
-```caddyfile
-yourdomain.com {
-    reverse_proxy frontend:3000
-}
-
-api.yourdomain.com {
-    reverse_proxy backend:8000
-}
-```
-
-Caddy handles automatic HTTPS certificate procurement and renewal via Let's Encrypt without manual configuration.
-
-## Verification Checklist
-
-Before launch, verify:
-- [x] All assets and pages load over HTTPS without mixed content warnings.
-- [x] Favicons and manifest icons display in the browser tab and address bar.
-- [x] Privacy Policy and Terms and Conditions are reachable from the footer.
-- [x] Zero console errors during repository submission, indexing, and Q&A streaming.
+`next.config.ts` uses `output: "standalone"` with `poweredByHeader: false` so the `node:22-alpine` runtime stage runs `node server.js` as non-root `nextjs` (`uid 1001`) with a built-in HTTP healthcheck.

@@ -78,6 +78,18 @@ class TestSettingsOverrides:
         assert s.MAX_FILE_BYTES == 50000
         assert s.ALLOWED_ORIGINS == ["http://localhost:3000"]
 
+    def test_comma_separated_allowed_origins(self) -> None:
+        env = {
+            **REQUIRED_ENV,
+            "ALLOWED_ORIGINS": "https://app.vercel.app, https://custom.example.com/",
+        }
+        with patch.dict(os.environ, env, clear=True):
+            s = Settings(_env_file=None)  # type: ignore[call-arg]
+        assert s.ALLOWED_ORIGINS == [
+            "https://app.vercel.app",
+            "https://custom.example.com/",
+        ]
+
 
 class TestSettingsValidation:
     """Numeric constraints must be enforced."""
