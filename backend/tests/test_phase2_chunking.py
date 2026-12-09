@@ -19,6 +19,7 @@ from app.api.dependencies import (
 from app.chunking.code_chunker import CodeChunker
 from app.chunking.repo_map import REPO_MAP_FILE_PATH, build_repo_map
 from app.core.domain import CodeChunk, RepoFile
+from app.embeddings.base import BaseEmbeddingModel
 from app.generation.claude_llm import ClaudeLLMService
 from app.ingestion.github_client import GitHubClient, GitHubFetchBundle
 from app.ingestion.indexing_service import IndexingService
@@ -29,7 +30,7 @@ from app.retrieval.query_service import QueryService
 from app.vectorstore.chroma import ChromaVectorStore
 
 
-class _DeterministicEmbedder:
+class _DeterministicEmbedder(BaseEmbeddingModel):
     """Fast 8-dimensional embedder that records batch sizes."""
 
     def __init__(self) -> None:

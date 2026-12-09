@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
 import chromadb
+import httpx
 import pytest
 
 from app.chunking.code_chunker import CodeChunker
@@ -34,7 +35,7 @@ class MockEmbedder(BaseEmbeddingModel):
 
 
 @pytest.fixture
-def mock_github_client() -> GitHubClient:
+def mock_github_client() -> MagicMock:
     client = MagicMock(spec=GitHubClient)
     client.fetch_repository = AsyncMock()
     return client
@@ -49,7 +50,7 @@ def ephemeral_store() -> ChromaVectorStore:
 
 @pytest.fixture
 def indexing_service(
-    mock_github_client: GitHubClient,
+    mock_github_client: MagicMock,
     ephemeral_store: ChromaVectorStore,
     tmp_path: Path,
 ) -> IndexingService:
@@ -67,7 +68,7 @@ def indexing_service(
 @pytest.mark.asyncio
 async def test_index_repository_success(
     indexing_service: IndexingService,
-    mock_github_client: GitHubClient,
+    mock_github_client: MagicMock,
     ephemeral_store: ChromaVectorStore,
 ) -> None:
     # 2 sample repo files
@@ -96,7 +97,7 @@ async def test_index_repository_success(
 @pytest.mark.asyncio
 async def test_index_repository_already_indexed_skips_fetch(
     indexing_service: IndexingService,
-    mock_github_client: GitHubClient,
+    mock_github_client: MagicMock,
 ) -> None:
     files = [RepoFile("main.py", "x = 1", 5, "sha1")]
     mock_github_client.fetch_repository.return_value = files
@@ -118,7 +119,7 @@ async def test_index_repository_already_indexed_skips_fetch(
 @pytest.mark.asyncio
 async def test_index_repository_force_reindexes(
     indexing_service: IndexingService,
-    mock_github_client: GitHubClient,
+    mock_github_client: MagicMock,
     ephemeral_store: ChromaVectorStore,
 ) -> None:
     files_v1 = [RepoFile("main.py", "x = 1", 5, "sha1")]
@@ -143,7 +144,7 @@ async def test_index_repository_force_reindexes(
 @pytest.mark.asyncio
 async def test_index_empty_repository(
     indexing_service: IndexingService,
-    mock_github_client: GitHubClient,
+    mock_github_client: MagicMock,
 ) -> None:
     mock_github_client.fetch_repository.return_value = []
     res = await indexing_service.index_repository("owner/empty-repo")
@@ -175,13 +176,30 @@ async def test_index_skips_when_commit_sha_unchanged_and_tracks_progress(
             self.sha = "sha_v1_123456"
             self.fetch_calls = 0
 
-        async def get_default_branch(self, owner: str, repo: str, client=None) -> str:
+        async def get_default_branch(
+            self,
+            owner: str,
+            repo: str,
+            client: httpx.AsyncClient | None = None,
+        ) -> str:
             return "main"
 
-        async def get_commit_sha(self, owner: str, repo: str, ref: str, client=None) -> str | None:
+        async def get_commit_sha(
+            self,
+            owner: str,
+            repo: str,
+            ref: str,
+            client: httpx.AsyncClient | None = None,
+        ) -> str | None:
             return self.sha
 
-        async def get_file_tree_with_meta(self, owner: str, repo: str, branch: str, client=None):
+        async def get_file_tree_with_meta(
+            self,
+            owner: str,
+            repo: str,
+            branch: str,
+            client: httpx.AsyncClient | None = None,
+        ) -> tuple[list[dict[str, str | int]], bool, str | None]:
             return (
                 [{"path": "app.py", "type": "blob", "size": 15, "sha": "b1"}],
                 False,
@@ -189,7 +207,11 @@ async def test_index_skips_when_commit_sha_unchanged_and_tracks_progress(
             )
 
         async def _get_blob_content_with_client(
-            self, owner: str, repo: str, sha: str, client=None
+            self,
+            owner: str,
+            repo: str,
+            sha: str,
+            client: httpx.AsyncClient | None = None,
         ) -> str:
             self.fetch_calls += 1
             raw = base64.b64encode(b"def main():\n    return 1\n")

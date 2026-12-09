@@ -2,6 +2,7 @@
 
 import json
 import uuid
+from collections.abc import AsyncIterator
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
@@ -146,7 +147,7 @@ async def test_streaming_and_json_ask_serialize_commit_sha(tmp_path: Path) -> No
     llm.model = "claude-sonnet-5-5"
     llm.generate_answer = AsyncMock(return_value="Route defined in [app/routes.py#L5-L15].")
 
-    async def fake_stream(*args: object, **kwargs: object):
+    async def fake_stream(*args: object, **kwargs: object) -> AsyncIterator[str]:
         yield "Route defined in "
         yield "[app/routes.py#L5-L15]."
 

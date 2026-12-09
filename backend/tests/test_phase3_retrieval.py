@@ -2,6 +2,7 @@
 
 import json
 import uuid
+from collections.abc import AsyncIterator
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
@@ -296,7 +297,7 @@ def test_streaming_ask_emits_no_cache_sse_headers(tmp_path: Path) -> None:
     vector_store.repo_exists.return_value = True
     metadata_store = RepoMetadataStore(base_dir=tmp_path)
 
-    async def fake_stream(*args: object, **kwargs: object):
+    async def fake_stream(*args: object, **kwargs: object) -> AsyncIterator[str]:
         yield 'event: citations\ndata: [{"file_path": "app.py"}]\n\n'
         yield 'event: token\ndata: {"text": "Grounded answer."}\n\n'
         yield "event: done\ndata: [DONE]\n\n"

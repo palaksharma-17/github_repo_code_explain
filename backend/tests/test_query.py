@@ -109,14 +109,14 @@ class TestQueryService:
     """Tests for QueryService RAG workflow and citation assembly."""
 
     @pytest.fixture
-    def mock_llm_service(self) -> ClaudeLLMService:
+    def mock_llm_service(self) -> MagicMock:
         service = MagicMock(spec=ClaudeLLMService)
         service.model = "claude-sonnet-5-5"
         service.generate_answer = AsyncMock()
         return service
 
     @pytest.mark.asyncio
-    async def test_empty_question_raises(self, mock_llm_service: ClaudeLLMService) -> None:
+    async def test_empty_question_raises(self, mock_llm_service: MagicMock) -> None:
         store = DummyVectorStore()
         embedder = DummyEmbedder()
         service = QueryService(store, embedder, mock_llm_service)
@@ -125,7 +125,7 @@ class TestQueryService:
             await service.answer_question("owner/repo", "   ")
 
     @pytest.mark.asyncio
-    async def test_unindexed_repo_raises_error(self, mock_llm_service: ClaudeLLMService) -> None:
+    async def test_unindexed_repo_raises_error(self, mock_llm_service: MagicMock) -> None:
         store = DummyVectorStore(indexed_repos=set())
         embedder = DummyEmbedder()
         service = QueryService(store, embedder, mock_llm_service)
@@ -135,7 +135,7 @@ class TestQueryService:
 
     @pytest.mark.asyncio
     async def test_indexed_repo_generates_answer_with_citations(
-        self, mock_llm_service: ClaudeLLMService
+        self, mock_llm_service: MagicMock
     ) -> None:
         store = DummyVectorStore()
         embedder = DummyEmbedder()
@@ -175,7 +175,7 @@ class TestQueryService:
 
     @pytest.mark.asyncio
     async def test_no_matching_chunks_returns_graceful_message(
-        self, mock_llm_service: ClaudeLLMService
+        self, mock_llm_service: MagicMock
     ) -> None:
         store = DummyVectorStore(indexed_repos={"octocat/Hello-World"})
         # No chunks in stored_chunks

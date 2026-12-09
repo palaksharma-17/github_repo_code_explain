@@ -1,6 +1,6 @@
 """Integration tests for all FastAPI REST endpoints, error envelopes, and middleware."""
 
-from collections.abc import Generator
+from collections.abc import AsyncIterator, Generator
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -35,22 +35,23 @@ def test_state_tracker() -> IndexStateTracker:
 
 
 @pytest.fixture
-def mock_indexing_service() -> IndexingService:
+def mock_indexing_service() -> MagicMock:
     service = MagicMock(spec=IndexingService)
     service.index_repository = AsyncMock()
     service.delete_repository = MagicMock()
+    service.get_file_content = AsyncMock()
     return service
 
 
 @pytest.fixture
-def mock_query_service() -> QueryService:
+def mock_query_service() -> MagicMock:
     service = MagicMock(spec=QueryService)
     service.answer_question = AsyncMock()
     return service
 
 
 @pytest.fixture
-def mock_vector_store() -> BaseVectorStore:
+def mock_vector_store() -> MagicMock:
     store = MagicMock(spec=BaseVectorStore)
     store.repo_exists.return_value = True
     store.count_chunks.return_value = 25
@@ -59,9 +60,9 @@ def mock_vector_store() -> BaseVectorStore:
 
 @pytest.fixture
 def client(
-    mock_indexing_service: IndexingService,
-    mock_query_service: QueryService,
-    mock_vector_store: BaseVectorStore,
+    mock_indexing_service: MagicMock,
+    mock_query_service: MagicMock,
+    mock_vector_store: MagicMock,
     test_state_tracker: IndexStateTracker,
     test_rate_limiter: InMemoryRateLimiter,
 ) -> Generator[TestClient, None, None]:
@@ -86,8 +87,8 @@ class TestCreateRepoEndpoint:
     def test_create_repo_starts_indexing(
         self,
         client: TestClient,
-        mock_indexing_service: IndexingService,
-        mock_vector_store: BaseVectorStore,
+        mock_indexing_service: MagicMock,
+        mock_vector_store: MagicMock,
     ) -> None:
         mock_vector_store.repo_exists.return_value = False
         mock_indexing_service.index_repository.return_value = IndexResult(
@@ -111,7 +112,7 @@ class TestCreateRepoEndpoint:
     def test_create_repo_already_indexed(
         self,
         client: TestClient,
-        mock_vector_store: BaseVectorStore,
+        mock_vector_store: MagicMock,
     ) -> None:
         mock_vector_store.repo_exists.return_value = True
         mock_vector_store.count_chunks.return_value = 50
@@ -131,8 +132,8 @@ class TestCreateRepoEndpoint:
     def test_create_repo_accepts_tree_branch_url(
         self,
         client: TestClient,
-        mock_indexing_service: IndexingService,
-        mock_vector_store: BaseVectorStore,
+        mock_indexing_service: MagicMock,
+        mock_vector_store: MagicMock,
     ) -> None:
         mock_vector_store.repo_exists.return_value = False
         mock_indexing_service.index_repository.return_value = IndexResult(
@@ -196,7 +197,7 @@ class TestGetStatusEndpoint:
     def test_get_status_unknown_repo_returns_404(
         self,
         client: TestClient,
-        mock_vector_store: BaseVectorStore,
+        mock_vector_store: MagicMock,
     ) -> None:
         mock_vector_store.repo_exists.return_value = False
 
@@ -231,7 +232,7 @@ class TestAskEndpoint:
     def test_ask_unknown_repo_returns_404(
         self,
         client: TestClient,
-        mock_vector_store: BaseVectorStore,
+        mock_vector_store: MagicMock,
     ) -> None:
         mock_vector_store.repo_exists.return_value = False
 
@@ -247,7 +248,7 @@ class TestAskEndpoint:
     def test_ask_success_returns_citations(
         self,
         client: TestClient,
-        mock_query_service: QueryService,
+        mock_query_service: MagicMock,
         test_state_tracker: IndexStateTracker,
     ) -> None:
         test_state_tracker.mark_completed("octocat/Hello-World", 1, 1)
@@ -280,12 +281,12 @@ class TestAskEndpoint:
     def test_ask_streaming_returns_sse(
         self,
         client: TestClient,
-        mock_query_service: QueryService,
+        mock_query_service: MagicMock,
         test_state_tracker: IndexStateTracker,
     ) -> None:
         test_state_tracker.mark_completed("octocat/Hello-World", 1, 1)
 
-        async def dummy_sse_stream(*args, **kwargs):
+        async def dummy_sse_stream(*args: object, **kwargs: object) -> AsyncIterator[str]:
             yield 'event: citations\ndata: [{"label": "test.py#L1-L5"}]\n\n'
             yield 'event: token\ndata: {"text": "Hello"}\n\n'
             yield "event: done\ndata: [DONE]\n\n"
@@ -311,7 +312,7 @@ class TestDeleteEndpoint:
     def test_delete_repo(
         self,
         client: TestClient,
-        mock_indexing_service: IndexingService,
+        mock_indexing_service: MagicMock,
         test_state_tracker: IndexStateTracker,
     ) -> None:
         test_state_tracker.mark_completed("octocat/Hello-World", 2, 5)
@@ -365,13 +366,11 @@ class TestGetRepositoryFileEndpoint:
     def test_get_file_success(
         self,
         client: TestClient,
-        mock_indexing_service: IndexingService,
+        mock_indexing_service: MagicMock,
         test_state_tracker: IndexStateTracker,
     ) -> None:
         test_state_tracker.mark_completed("octocat/Hello-World", 1, 1)
-        mock_indexing_service.get_file_content = AsyncMock(
-            return_value="def hello():\n    return 'world'\n"
-        )
+        mock_indexing_service.get_file_content.return_value = "def hello():\n    return 'world'\n"
 
         response = client.get("/repos/octocat/Hello-World/files?path=src/hello.py")
         assert response.status_code == 200
@@ -425,11 +424,11 @@ class TestGetRepositoryFileEndpoint:
     def test_get_file_not_found(
         self,
         client: TestClient,
-        mock_indexing_service: IndexingService,
+        mock_indexing_service: MagicMock,
         test_state_tracker: IndexStateTracker,
     ) -> None:
         test_state_tracker.mark_completed("octocat/Hello-World", 1, 1)
-        mock_indexing_service.get_file_content = AsyncMock(return_value=None)
+        mock_indexing_service.get_file_content.return_value = None
 
         response = client.get("/repos/octocat/Hello-World/files?path=missing.py")
         assert response.status_code == 404
@@ -439,7 +438,7 @@ class TestGetRepositoryFileEndpoint:
     def test_get_file_repo_not_indexed(
         self,
         client: TestClient,
-        mock_vector_store: BaseVectorStore,
+        mock_vector_store: MagicMock,
     ) -> None:
         mock_vector_store.repo_exists.return_value = False
 

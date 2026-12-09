@@ -3,6 +3,7 @@
 import json
 import os
 import uuid
+from collections.abc import AsyncIterator
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -171,7 +172,7 @@ class TestMultiTurnChatAndStreaming:
         llm = MagicMock(spec=ClaudeLLMService)
         llm.model = "claude-test"
 
-        async def failing_stream(*args: object, **kwargs: object):
+        async def failing_stream(*args: object, **kwargs: object) -> AsyncIterator[str]:
             raise LLMError("Anthropic API key invalid")
             yield ""  # pragma: no cover
 
