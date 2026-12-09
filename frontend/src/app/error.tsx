@@ -43,7 +43,7 @@ export default function ErrorPage({ error, reset }: ErrorPageProps) {
             )}
             <p className="mt-2 text-text-secondary">
               <strong className="font-semibold text-text-primary">What to do next:</strong> Click
-              'Try Again' to re-attempt loading this view. If the problem persists, return to the home
+              &apos;Try Again&apos; to re-attempt loading this view. If the problem persists, return to the home
               page or check your network connection.
             </p>
           </div>

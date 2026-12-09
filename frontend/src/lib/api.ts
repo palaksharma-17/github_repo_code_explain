@@ -8,10 +8,14 @@
 import { API_URL } from "@/lib/env";
 import type {
   AskResponse,
+  ChatMessage,
   CreateRepoRequest,
   CreateRepoResponse,
   DeleteResponse,
   FileContentResponse,
+  RepoExplanationResponse,
+  RepoListResponse,
+  RepoTreeResponse,
   StatusResponse,
 } from "@/lib/types";
 
@@ -61,6 +65,14 @@ async function request<T>(
 }
 
 /* ------------------------------------------------------------------ */
+/* GET /repos                                                         */
+/* ------------------------------------------------------------------ */
+
+export async function listRepos(): Promise<RepoListResponse> {
+  return request<RepoListResponse>("/repos");
+}
+
+/* ------------------------------------------------------------------ */
 /* POST /repos                                                        */
 /* ------------------------------------------------------------------ */
 
@@ -84,6 +96,38 @@ export async function getRepoStatus(
 }
 
 /* ------------------------------------------------------------------ */
+/* GET /repos/{repo_id}/tree                                          */
+/* ------------------------------------------------------------------ */
+
+export async function getRepoTree(
+  repoId: string,
+): Promise<RepoTreeResponse> {
+  return request<RepoTreeResponse>(`/repos/${encodeURIComponent(repoId)}/tree`);
+}
+
+/* ------------------------------------------------------------------ */
+/* GET / POST /repos/{repo_id}/explain                                */
+/* ------------------------------------------------------------------ */
+
+export async function getRepoExplanation(
+  repoId: string,
+  force = false,
+): Promise<RepoExplanationResponse> {
+  if (force) {
+    return request<RepoExplanationResponse>(
+      `/repos/${encodeURIComponent(repoId)}/explain`,
+      {
+        method: "POST",
+        body: JSON.stringify({ force: true }),
+      },
+    );
+  }
+  return request<RepoExplanationResponse>(
+    `/repos/${encodeURIComponent(repoId)}/explain`,
+  );
+}
+
+/* ------------------------------------------------------------------ */
 /* POST /repos/{repo_id}/ask (non-streaming)                          */
 /* ------------------------------------------------------------------ */
 
@@ -91,10 +135,11 @@ export async function askQuestion(
   repoId: string,
   question: string,
   topK?: number,
+  history?: ChatMessage[],
 ): Promise<AskResponse> {
   return request<AskResponse>(`/repos/${encodeURIComponent(repoId)}/ask`, {
     method: "POST",
-    body: JSON.stringify({ question, top_k: topK, stream: false }),
+    body: JSON.stringify({ question, top_k: topK, stream: false, history }),
   });
 }
 

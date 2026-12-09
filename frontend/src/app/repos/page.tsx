@@ -1,8 +1,19 @@
+import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowLeft, GitFork } from "lucide-react";
+import { GitFork } from "lucide-react";
 import { Header } from "@/components/header";
 import { Footer } from "@/components/footer";
+import { IndexedReposList } from "@/components/indexed-repos-list";
 import { RepoForm } from "@/components/repo-form";
+
+export const metadata: Metadata = {
+  title: "Repository Directory",
+  description:
+    "Explore indexed GitHub repositories or enter a new repository URL to analyze.",
+  alternates: {
+    canonical: "/repos",
+  },
+};
 
 export default function ReposIndexPage() {
   return (
@@ -32,6 +43,8 @@ export default function ReposIndexPage() {
           <div className="mt-6 flex justify-center">
             <RepoForm />
           </div>
+
+          <IndexedReposList />
 
           <div className="mt-6 text-xs text-text-tertiary">
             <span>Examples: </span>

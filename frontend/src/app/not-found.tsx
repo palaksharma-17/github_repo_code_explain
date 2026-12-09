@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowLeft, FileQuestion, Home } from "lucide-react";
+import { FileQuestion, Home } from "lucide-react";
 import { Header } from "@/components/header";
 import { Footer } from "@/components/footer";
 

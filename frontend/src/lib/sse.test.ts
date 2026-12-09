@@ -134,4 +134,85 @@ describe("SSE Client streamAsk", () => {
     expect((capturedError as Error | null)?.message).toBe("Repository not found or private.");
     vi.unstubAllGlobals();
   });
+
+  it("handles SSE error events, split chunks, and history forwarding", async () => {
+    let capturedError: Error | null = null;
+    let fetchBody = "";
+
+    const stream = new ReadableStream({
+      start(controller) {
+        const encoder = new TextEncoder();
+        // Split between event line and data line across chunks
+        controller.enqueue(encoder.encode("event: error\n"));
+        controller.enqueue(
+          encoder.encode('data: {"message":"Anthropic API key is not configured."}\n\n'),
+        );
+        controller.close();
+      },
+    });
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async (_url: string, init: RequestInit) => {
+        fetchBody = String(init.body ?? "");
+        return { ok: true, body: stream };
+      }),
+    );
+
+    await new Promise<void>((resolve) => {
+      streamAsk(
+        "owner/repo",
+        "What about error handling?",
+        {
+          onCitations: () => {},
+          onToken: () => {},
+          onDone: () => {},
+          onError: (err) => {
+            capturedError = err;
+            resolve();
+          },
+        },
+        5,
+        [{ role: "user", content: "Explain routes.py" }],
+      );
+    });
+
+    expect((capturedError as Error | null)?.message).toBe(
+      "Anthropic API key is not configured.",
+    );
+    expect(JSON.parse(fetchBody).history).toEqual([
+      { role: "user", content: "Explain routes.py" },
+    ]);
+    vi.unstubAllGlobals();
+  });
+
+  it("calls onError if stream closes prematurely without tokens or done", async () => {
+    let capturedError: Error | null = null;
+    const stream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode("event: citations\ndata: []\n\n"));
+        controller.close();
+      },
+    });
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({ ok: true, body: stream }),
+    );
+
+    await new Promise<void>((resolve) => {
+      streamAsk("owner/repo", "Explain", {
+        onCitations: () => {},
+        onToken: () => {},
+        onDone: () => {},
+        onError: (err) => {
+          capturedError = err;
+          resolve();
+        },
+      });
+    });
+
+    expect((capturedError as Error | null)?.message).toContain("closed before completing");
+    vi.unstubAllGlobals();
+  });
 });

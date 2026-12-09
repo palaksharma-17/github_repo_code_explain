@@ -66,7 +66,7 @@ export class ErrorBoundary extends Component<Props, State> {
               )}
               <p className="mt-2 text-xs text-text-secondary">
                 <strong className="font-medium text-text-primary">What to do next:</strong> Click
-                'Retry' below to reload this section, or navigate back to the home page if the error
+                &apos;Retry&apos; below to reload this section, or navigate back to the home page if the error
                 continues.
               </p>
 

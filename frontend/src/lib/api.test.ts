@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { getRepoExplanation, getRepoTree, listRepos } from "./api";
 import { categorizeError } from "./error-utils";
 import type { Citation, StatusResponse } from "@/lib/types";
 
@@ -101,6 +102,61 @@ describe("API Types and Citation format", () => {
     const expectedEndpoint = `/repos/${encodedRepo}/files?path=${encodedPath}`;
 
     expect(expectedEndpoint).toBe("/repos/pallets%2Fflask/files?path=src%2Fflask%2Fapp.py");
+  });
+
+  it("calls listRepos, getRepoTree, and getRepoExplanation endpoints cleanly", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ repos: [] }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          repo_id: "acme/app",
+          total_files: 1,
+          languages: [{ language: "python", files: 1 }],
+          tree: { name: "/", path: "", type: "dir", children: [] },
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          repo_id: "acme/app",
+          summary: "App summary",
+          tech_stack: [],
+          architecture: { overview: "", components: [], data_flow: "" },
+          folder_structure_summary: "",
+          how_to_run: { prerequisites: [], env_vars: [], steps: [] },
+          key_modules: [],
+          suggested_questions: [],
+          citations: [],
+          model: "claude-test",
+          cached: false,
+        }),
+      });
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    const listRes = await listRepos();
+    expect(listRes.repos).toEqual([]);
+    expect(fetchMock.mock.calls[0][0]).toBe("http://localhost:8000/repos");
+
+    const treeRes = await getRepoTree("acme/app");
+    expect(treeRes.total_files).toBe(1);
+    expect(fetchMock.mock.calls[1][0]).toBe(
+      "http://localhost:8000/repos/acme%2Fapp/tree",
+    );
+
+    const expRes = await getRepoExplanation("acme/app", true);
+    expect(expRes.summary).toBe("App summary");
+    expect(fetchMock.mock.calls[2][0]).toBe(
+      "http://localhost:8000/repos/acme%2Fapp/explain",
+    );
+    expect(fetchMock.mock.calls[2][1]?.method).toBe("POST");
+
+    vi.unstubAllGlobals();
   });
 
   describe("Error Categorization & Plain-Language Messaging Audit", () => {

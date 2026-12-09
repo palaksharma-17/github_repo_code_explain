@@ -39,10 +39,16 @@ export interface StatusResponse {
 /* POST /repos/{repo_id}/ask                                          */
 /* ------------------------------------------------------------------ */
 
+export interface ChatMessage {
+  role: "user" | "assistant";
+  content: string;
+}
+
 export interface AskRequest {
   question: string;
   top_k?: number;
   stream?: boolean;
+  history?: ChatMessage[];
 }
 
 export interface Citation {
@@ -66,6 +72,94 @@ export interface FileContentResponse {
   path: string;
   content: string;
   total_lines: number;
+}
+
+export interface RepoListItem {
+  repo_id: string;
+  files_indexed: number;
+  chunks_indexed: number;
+  duration_seconds: number;
+  indexed_at: string | null;
+  has_explanation: boolean;
+}
+
+export interface RepoListResponse {
+  repos: RepoListItem[];
+}
+
+export interface LanguageStat {
+  language: string;
+  files: number;
+}
+
+export interface FileTreeNode {
+  name: string;
+  path: string;
+  type: "dir" | "file";
+  language?: string | null;
+  lines?: number | null;
+  size_bytes?: number | null;
+  children: FileTreeNode[];
+}
+
+export interface RepoTreeResponse {
+  repo_id: string;
+  total_files: number;
+  languages: LanguageStat[];
+  tree: FileTreeNode;
+}
+
+export interface TechStackItem {
+  name: string;
+  category: string;
+  details: string;
+  citation: string;
+}
+
+export interface ArchitectureComponent {
+  name: string;
+  responsibility: string;
+  files: string[];
+}
+
+export interface ArchitectureInfo {
+  overview: string;
+  components: ArchitectureComponent[];
+  data_flow: string;
+}
+
+export interface RunStep {
+  title: string;
+  command: string;
+  notes: string;
+}
+
+export interface HowToRunInfo {
+  prerequisites: string[];
+  env_vars: string[];
+  steps: RunStep[];
+}
+
+export interface KeyModule {
+  file_path: string;
+  start_line: number;
+  end_line: number;
+  title: string;
+  description: string;
+}
+
+export interface RepoExplanationResponse {
+  repo_id: string;
+  summary: string;
+  tech_stack: TechStackItem[];
+  architecture: ArchitectureInfo;
+  folder_structure_summary: string;
+  how_to_run: HowToRunInfo;
+  key_modules: KeyModule[];
+  suggested_questions: string[];
+  citations: Citation[];
+  model: string;
+  cached: boolean;
 }
 
 

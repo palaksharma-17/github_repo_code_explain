@@ -1,14 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { AlertCircle, ArrowLeft, Loader2, RefreshCw } from "lucide-react";
 import { getRepoStatus, submitRepo } from "@/lib/api";
 import { type AppErrorInfo, categorizeError } from "@/lib/error-utils";
-import type { StatusResponse } from "@/lib/types";
-import { RepoStatusPanel } from "@/components/repo-status-panel";
-import { QASection } from "@/components/qa-section";
+import type { Citation, StatusResponse } from "@/lib/types";
+import { CitationPanel } from "@/components/citation-panel";
 import { ErrorBoundary } from "@/components/error-boundary";
+import { QASection } from "@/components/qa-section";
+import { RepoExplanation } from "@/components/repo-explanation";
+import { RepoStatusPanel } from "@/components/repo-status-panel";
 
 interface RepoClientProps {
   owner: string;
@@ -22,8 +24,27 @@ export function RepoClient({ owner, repo }: RepoClientProps) {
   const [errorInfo, setErrorInfo] = useState<AppErrorInfo | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSlowNetwork, setIsSlowNetwork] = useState(false);
+  const [suggestedQuestions, setSuggestedQuestions] = useState<string[]>([]);
+
+  // Shared citation inspection panel across explanation, folder tree, and chat
+  const [activeCitation, setActiveCitation] = useState<Citation | null>(null);
+  const [isPanelOpen, setIsPanelOpen] = useState(false);
+  const citationTriggerRef = useRef<HTMLElement | null>(null);
 
   const repoId = `${owner}/${repo}`;
+
+  const handleOpenCitation = useCallback(
+    (citation: Citation, triggerEl: HTMLElement) => {
+      citationTriggerRef.current = triggerEl;
+      setActiveCitation(citation);
+      setIsPanelOpen(true);
+    },
+    [],
+  );
+
+  const handleCloseCitation = useCallback(() => {
+    setIsPanelOpen(false);
+  }, []);
 
   const fetchStatus = useCallback(async () => {
     try {
@@ -34,21 +55,19 @@ export function RepoClient({ owner, repo }: RepoClientProps) {
     } catch (err) {
       const info = categorizeError(
         err,
-        "Make sure the repository exists on GitHub and that the backend server is online."
+        "Make sure the repository exists on GitHub and that the backend server is online.",
       );
       setErrorInfo(info);
       return null;
     } finally {
+      setIsSlowNetwork(false);
       setLoading(false);
     }
   }, [repoId]);
 
   // Detect slow network loading (if initial fetch exceeds 3.5s)
   useEffect(() => {
-    if (!loading) {
-      setIsSlowNetwork(false);
-      return;
-    }
+    if (!loading) return;
     const timer = setTimeout(() => {
       setIsSlowNetwork(true);
     }, 3500);
@@ -64,7 +83,7 @@ export function RepoClient({ owner, repo }: RepoClientProps) {
     } catch (err) {
       const info = categorizeError(
         err,
-        "Check that the repository name is spelled correctly and is publicly accessible."
+        "Check that the repository name is spelled correctly and is publicly accessible.",
       );
       setErrorInfo(info);
     } finally {
@@ -96,22 +115,6 @@ export function RepoClient({ owner, repo }: RepoClientProps) {
     };
   }, [fetchStatus]);
 
-  if (loading) {
-    return (
-      <div className="flex flex-1 flex-col items-center justify-center p-12 text-center" aria-live="polite">
-        <div className="flex items-center gap-3 text-sm text-text-secondary">
-          <Loader2 size={18} className="animate-spin text-accent" aria-hidden="true" />
-          <span className="font-medium">Loading repository details for {repoId}...</span>
-        </div>
-        {isSlowNetwork && (
-          <p className="mt-2 text-xs text-text-tertiary">
-            Taking longer than usual. The connection appears slow; please wait or check your network.
-          </p>
-        )}
-      </div>
-    );
-  }
-
   return (
     <div className="mx-auto w-full max-w-4xl px-6 py-8">
       <div className="mb-6">
@@ -124,6 +127,30 @@ export function RepoClient({ owner, repo }: RepoClientProps) {
         </Link>
       </div>
 
+      {loading && (
+        <div
+          className="flex min-h-[580px] flex-col items-center justify-center rounded-[var(--radius-md)] border border-border bg-bg-secondary p-12 text-center"
+          aria-live="polite"
+        >
+          <div className="flex items-center gap-3 text-sm text-text-primary">
+            <Loader2
+              size={18}
+              className="animate-spin text-accent"
+              aria-hidden="true"
+            />
+            <span className="font-medium">
+              Loading repository details for {repoId}...
+            </span>
+          </div>
+          {isSlowNetwork && (
+            <p className="mt-2 text-xs text-text-secondary">
+              Taking longer than usual. The connection appears slow; please wait
+              or check your network.
+            </p>
+          )}
+        </div>
+      )}
+
       {/* Error state with What Happened & What To Do Next */}
       {errorInfo && !statusData && (
         <div
@@ -132,16 +159,26 @@ export function RepoClient({ owner, repo }: RepoClientProps) {
           className="rounded-[var(--radius-md)] border border-danger/30 bg-bg-secondary p-6 text-sm text-text-primary shadow-xs"
         >
           <div className="flex items-start gap-3">
-            <AlertCircle size={20} className="shrink-0 text-danger mt-0.5" aria-hidden="true" />
+            <AlertCircle
+              size={20}
+              className="mt-0.5 shrink-0 text-danger"
+              aria-hidden="true"
+            />
             <div className="min-w-0 flex-1">
-              <h2 className="text-base font-semibold text-text-primary">{errorInfo.title}</h2>
+              <h2 className="text-base font-semibold text-text-primary">
+                {errorInfo.title}
+              </h2>
               <div className="mt-2 rounded-[var(--radius-sm)] border border-border bg-bg-primary p-3 text-xs leading-relaxed">
                 <p className="text-text-secondary">
-                  <strong className="font-medium text-text-primary">What happened:</strong>{" "}
+                  <strong className="font-medium text-text-primary">
+                    What happened:
+                  </strong>{" "}
                   {errorInfo.whatHappened}
                 </p>
                 <p className="mt-2 text-text-secondary">
-                  <strong className="font-medium text-text-primary">What to do next:</strong>{" "}
+                  <strong className="font-medium text-text-primary">
+                    What to do next:
+                  </strong>{" "}
                   {errorInfo.whatToDoNext}
                 </p>
               </div>
@@ -151,11 +188,15 @@ export function RepoClient({ owner, repo }: RepoClientProps) {
                   type="button"
                   onClick={handleStartIndexing}
                   disabled={isSubmitting}
-                  className="inline-flex items-center gap-1.5 rounded-[var(--radius-md)] bg-accent px-4 py-2 text-xs font-medium text-accent-text transition-colors duration-150 hover:bg-accent-hover disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  className="inline-flex items-center gap-1.5 rounded-[var(--radius-md)] bg-accent px-4 py-2 text-xs font-medium text-accent-text transition-colors duration-150 hover:bg-accent-hover disabled:cursor-not-allowed disabled:bg-bg-tertiary disabled:text-text-tertiary disabled:border disabled:border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   {isSubmitting ? (
                     <>
-                      <Loader2 size={13} className="animate-spin" aria-hidden="true" />
+                      <Loader2
+                        size={13}
+                        className="animate-spin"
+                        aria-hidden="true"
+                      />
                       <span>Initiating Indexing...</span>
                     </>
                   ) : (
@@ -169,7 +210,7 @@ export function RepoClient({ owner, repo }: RepoClientProps) {
                     setLoading(true);
                     fetchStatus();
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-[var(--radius-md)] border border-border bg-bg-primary px-3 py-2 text-xs font-medium text-text-secondary transition-colors duration-150 hover:bg-bg-tertiary hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  className="inline-flex items-center gap-1.5 rounded-[var(--radius-md)] border border-border bg-bg-primary px-3 py-2 text-xs font-medium text-text-primary transition-colors duration-150 hover:bg-bg-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   <RefreshCw size={13} aria-hidden="true" />
                   <span>Retry Check</span>
@@ -177,7 +218,7 @@ export function RepoClient({ owner, repo }: RepoClientProps) {
 
                 <Link
                   href="/"
-                  className="inline-flex items-center rounded-[var(--radius-md)] border border-border bg-bg-primary px-3 py-2 text-xs font-medium text-text-secondary transition-colors duration-150 hover:bg-bg-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  className="inline-flex items-center rounded-[var(--radius-md)] border border-border bg-bg-primary px-3 py-2 text-xs font-medium text-text-primary transition-colors duration-150 hover:bg-bg-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   Back to Home
                 </Link>
@@ -201,35 +242,74 @@ export function RepoClient({ owner, repo }: RepoClientProps) {
           </ErrorBoundary>
 
           {statusData.status === "completed" && (
-            <ErrorBoundary componentName="Repository Q&A Section">
-              <QASection owner={owner} repo={repo} />
-            </ErrorBoundary>
+            <>
+              <ErrorBoundary componentName="Repository Explanation">
+                <RepoExplanation
+                  key={repoId}
+                  owner={owner}
+                  repo={repo}
+                  onOpenCitation={handleOpenCitation}
+                  onSuggestedQuestions={setSuggestedQuestions}
+                />
+              </ErrorBoundary>
+
+              <ErrorBoundary componentName="Repository Q&A Chat">
+                <QASection
+                  key={repoId}
+                  owner={owner}
+                  repo={repo}
+                  suggestedQuestions={suggestedQuestions}
+                  onOpenCitation={handleOpenCitation}
+                />
+              </ErrorBoundary>
+            </>
           )}
 
-          {(statusData.status === "pending" || statusData.status === "indexing") && (
+          {(statusData.status === "pending" ||
+            statusData.status === "indexing") && (
             <div
               className="mt-8 rounded-[var(--radius-md)] border border-border bg-bg-secondary p-6 text-center"
               aria-live="polite"
             >
               <div className="flex items-center justify-center gap-2">
-                <Loader2 size={18} className="animate-spin text-accent" aria-hidden="true" />
+                <Loader2
+                  size={18}
+                  className="animate-spin text-accent"
+                  aria-hidden="true"
+                />
                 <h2 className="text-sm font-semibold text-text-primary">
                   Repository indexing in progress
                 </h2>
               </div>
-              <p className="mt-2 text-xs text-text-secondary max-w-md mx-auto">
-                <strong className="font-medium text-text-primary">What happened:</strong> Files are
-                currently being retrieved from GitHub and embedded into the vector store.
+              <p className="mt-2 mx-auto max-w-md text-xs text-text-secondary">
+                <strong className="font-medium text-text-primary">
+                  What happened:
+                </strong>{" "}
+                Files are currently being retrieved from GitHub, chunked, and
+                embedded into ChromaDB.
               </p>
-              <p className="mt-1 text-xs text-text-secondary max-w-md mx-auto">
-                <strong className="font-medium text-text-primary">What to do next:</strong> Stay on
-                this page. This view polls automatically every 2 seconds and will display the question
-                interface as soon as indexing is complete.
+              <p className="mt-1 mx-auto max-w-md text-xs text-text-secondary">
+                <strong className="font-medium text-text-primary">
+                  What to do next:
+                </strong>{" "}
+                Stay on this page. This view polls automatically every 2 seconds
+                and will display the repository explanation and chat once
+                indexing is complete.
               </p>
             </div>
           )}
         </>
       )}
+
+      {/* Shared Side Panel / Bottom Sheet Citation & Source File Viewer */}
+      <CitationPanel
+        citation={activeCitation}
+        owner={owner}
+        repo={repo}
+        isOpen={isPanelOpen}
+        onClose={handleCloseCitation}
+        triggerRef={citationTriggerRef}
+      />
     </div>
   );
 }

@@ -33,7 +33,7 @@ export default function GlobalError({
             )}
             <p className="mt-2">
               <strong className="font-semibold text-[#e5e5e5]">What to do next:</strong> Click
-              'Reload Application' below to reinitialize the app. If the error continues, check server
+              &apos;Reload Application&apos; below to reinitialize the app. If the error continues, check server
               connectivity or refresh your browser.
             </p>
           </div>

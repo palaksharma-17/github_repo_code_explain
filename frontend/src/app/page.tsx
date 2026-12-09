@@ -1,6 +1,17 @@
+import type { Metadata } from "next";
+import Link from "next/link";
 import { Header } from "@/components/header";
 import { Footer } from "@/components/footer";
 import { RepoForm } from "@/components/repo-form";
+
+export const metadata: Metadata = {
+  title: "Code Explainer - Ask questions about any GitHub repository",
+  description:
+    "Paste a public GitHub repo URL to index and ask plain-language questions with source citations.",
+  alternates: {
+    canonical: "/",
+  },
+};
 
 export default function Home() {
   return (
@@ -24,18 +35,24 @@ export default function Home() {
           {/* First visit helpful suggestions */}
           <div className="mt-6 flex flex-wrap items-center justify-center gap-2 text-xs text-text-tertiary">
             <span>First time? Try an example repository:</span>
-            <a
+            <Link
               href="/repos/demo-corp/user-service"
               className="rounded-full border border-border bg-bg-secondary px-3 py-1 font-mono text-[11px] text-text-primary transition-colors hover:border-accent/50 hover:text-accent"
             >
               demo-corp/user-service
-            </a>
-            <a
+            </Link>
+            <Link
               href="/repos/pallets/flask"
               className="rounded-full border border-border bg-bg-secondary px-3 py-1 font-mono text-[11px] text-text-primary transition-colors hover:border-accent/50 hover:text-accent"
             >
               pallets/flask
-            </a>
+            </Link>
+            <Link
+              href="/repos"
+              className="rounded-full border border-border bg-bg-secondary px-3 py-1 text-[11px] text-text-secondary transition-colors hover:border-accent/50 hover:text-accent"
+            >
+              View Indexed Repos
+            </Link>
           </div>
         </section>
 
@@ -56,7 +73,7 @@ export default function Home() {
                 </h3>
                 <p className="mt-2 text-sm text-text-secondary">
                   Enter any public GitHub URL or an owner/repo shorthand.
-                  The backend clones the repo and splits it into chunks.
+                  The backend fetches files, chunks the code, and indexes them.
                 </p>
               </li>
               <li className="flex flex-col items-center text-center">
@@ -64,11 +81,11 @@ export default function Home() {
                   2
                 </span>
                 <h3 className="mt-4 text-sm font-semibold text-text-primary">
-                  Wait for indexing
+                  Explore the overview
                 </h3>
                 <p className="mt-2 text-sm text-text-secondary">
-                  Each chunk is embedded into a vector store. You can
-                  track progress in real time on the status page.
+                  Get a structured breakdown covering summary, tech stack,
+                  architecture, folder structure, how to run it, and key modules.
                 </p>
               </li>
               <li className="flex flex-col items-center text-center">
@@ -76,12 +93,11 @@ export default function Home() {
                   3
                 </span>
                 <h3 className="mt-4 text-sm font-semibold text-text-primary">
-                  Ask questions
+                  Chat with citations
                 </h3>
                 <p className="mt-2 text-sm text-text-secondary">
-                  Type a question in plain language. The answer is generated
-                  from retrieved code and includes cited file paths with line
-                  ranges.
+                  Ask follow-up questions in plain language. Answers are grounded
+                  in retrieved code chunks with clickable line-level citations.
                 </p>
               </li>
             </ol>
