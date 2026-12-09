@@ -12,6 +12,7 @@ from app.ingestion.github_client import (
     GitHubRepoNotFoundError,
     is_text_file,
     parse_repo_url,
+    parse_repo_url_with_branch,
 )
 
 
@@ -62,6 +63,37 @@ class TestUrlParsingAndFiltering:
         assert is_text_file(".venv/lib/site.py") is False
         assert is_text_file(".git/config") is False
         assert is_text_file("data.parquet") is False
+        assert is_text_file("package-lock.json") is False
+        assert is_text_file("dist/bundle.min.js") is False
+        assert is_text_file("build/app.js") is False
+        assert is_text_file("go.sum") is False
+
+    @pytest.mark.parametrize(
+        ("url", "expected"),
+        [
+            ("https://github.com/owner/repo/tree/main", ("owner", "repo", "main")),
+            ("https://github.com/owner/repo/tree/feat/auth/", ("owner", "repo", "feat/auth")),
+            ("github.com/owner/repo/tree/v1.0.0", ("owner", "repo", "v1.0.0")),
+            ("https://github.com/owner/repo.git/", ("owner", "repo", None)),
+        ],
+    )
+    def test_parse_repo_url_with_branch(
+        self, url: str, expected: tuple[str, str, str | None]
+    ) -> None:
+        assert parse_repo_url_with_branch(url) == expected
+
+    @pytest.mark.parametrize(
+        "bad_url",
+        [
+            "https://github.com/owner/repo/tree/",
+            "https://github.com/owner/repo/tree/../secret",
+            "https://github.com/owner/repo/blob/main/app.py",
+            "https://github.com@evil.com/owner/repo",
+        ],
+    )
+    def test_parse_repo_url_with_branch_rejects_invalid(self, bad_url: str) -> None:
+        with pytest.raises(ValueError):
+            parse_repo_url_with_branch(bad_url)
 
 
 class TestGitHubClientAPI:
@@ -187,3 +219,90 @@ class TestGitHubClientAPI:
         assert repo_files[0].path == "app.py"
         assert repo_files[0].content == "print('hello')"
         assert repo_files[0].size_bytes == 25
+
+    @pytest.mark.asyncio
+    async def test_fetch_repository_bundle_truncates_and_records_sha(
+        self, httpx_mock: HTTPXMock
+    ) -> None:
+        httpx_mock.add_response(
+            url="https://api.github.com/repos/test-owner/test-repo/commits/dev",
+            status_code=200,
+            json={"sha": "deadbeef1234567890"},
+        )
+        httpx_mock.add_response(
+            url="https://api.github.com/repos/test-owner/test-repo/git/trees/dev?recursive=1",
+            status_code=200,
+            json={
+                "truncated": False,
+                "tree": [
+                    {"path": "README.md", "type": "blob", "size": 10, "sha": "s1"},
+                    {"path": "src/a.py", "type": "blob", "size": 10, "sha": "s2"},
+                    {"path": "src/b.py", "type": "blob", "size": 10, "sha": "s3"},
+                    {"path": "src/huge.py", "type": "blob", "size": 9999, "sha": "s4"},
+                ],
+            },
+        )
+        b1 = base64.b64encode(b"# README\n12345").decode("utf-8")
+        b2 = base64.b64encode(b"print('a')\n").decode("utf-8")
+        httpx_mock.add_response(
+            url="https://api.github.com/repos/test-owner/test-repo/git/blobs/s1",
+            json={"content": b1},
+        )
+        httpx_mock.add_response(
+            url="https://api.github.com/repos/test-owner/test-repo/git/blobs/s2",
+            json={"content": b2},
+        )
+
+        client = GitHubClient(
+            token="",
+            max_files=2,
+            max_file_bytes=500,
+            max_repo_bytes=100,
+        )
+        bundle = await client.fetch_repository_bundle(
+            "https://github.com/test-owner/test-repo/tree/dev",
+            resolve_commit_sha=True,
+        )
+
+        assert bundle.branch == "dev"
+        assert bundle.commit_sha == "deadbeef1234567890"
+        assert len(bundle.files) == 2
+        assert bundle.truncated is True
+        assert bundle.truncation_reason is not None
+        assert "MAX_REPO_FILES=2" in bundle.truncation_reason
+        assert "exceeding 500 bytes" in bundle.truncation_reason
+
+    @pytest.mark.asyncio
+    async def test_fetch_repository_bundle_unauthenticated_raw_fallback(
+        self, httpx_mock: HTTPXMock
+    ) -> None:
+        httpx_mock.add_response(
+            url="https://api.github.com/repos/pub/app",
+            json={"default_branch": "main"},
+        )
+        httpx_mock.add_response(
+            url="https://api.github.com/repos/pub/app/commits/main",
+            json={"sha": "abc999"},
+        )
+        httpx_mock.add_response(
+            url="https://api.github.com/repos/pub/app/git/trees/main?recursive=1",
+            json={"tree": [{"path": "app.py", "type": "blob", "size": 12, "sha": "s1"}]},
+        )
+        httpx_mock.add_response(
+            url="https://api.github.com/repos/pub/app/git/blobs/s1",
+            status_code=403,
+            text="API rate limit exceeded",
+        )
+        httpx_mock.add_response(
+            url="https://raw.githubusercontent.com/pub/app/abc999/app.py",
+            status_code=200,
+            text="print('raw')\n",
+        )
+
+        client = GitHubClient(token="ghp_your_github_personal_access_token_here")
+        bundle = await client.fetch_repository_bundle(
+            "https://github.com/pub/app",
+            resolve_commit_sha=True,
+        )
+        assert len(bundle.files) == 1
+        assert bundle.files[0].content == "print('raw')\n"

@@ -63,9 +63,10 @@ def get_github_client(
 ) -> GitHubClient:
     """Provide the GitHub REST API client."""
     return GitHubClient(
-        token=settings.GITHUB_TOKEN,
+        token=settings.effective_github_token,
         max_files=settings.MAX_REPO_FILES,
         max_file_bytes=settings.MAX_FILE_BYTES,
+        max_repo_bytes=settings.MAX_REPO_BYTES,
     )
 
 

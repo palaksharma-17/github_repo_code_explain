@@ -33,6 +33,7 @@ from app.api.schemas import (
 from app.generation.claude_llm import LLMError
 from app.ingestion.github_client import (
     parse_repo_url,
+    parse_repo_url_with_branch,
 )
 from app.ingestion.indexing_service import IndexingService
 from app.ingestion.repo_metadata import (
@@ -40,7 +41,7 @@ from app.ingestion.repo_metadata import (
     build_folder_tree,
     compute_language_stats,
 )
-from app.ingestion.state import IndexStateTracker, IndexStatus
+from app.ingestion.state import ACTIVE_INDEX_STATUSES, IndexStateTracker, IndexStatus
 from app.retrieval.explain_service import RepoExplainService
 from app.retrieval.query_service import QueryService, RepositoryNotIndexedError
 from app.vectorstore.base import BaseVectorStore
@@ -69,7 +70,7 @@ def _ensure_repo_ready(
     """Verify repository is not actively indexing/failed and exists in vector store."""
     record = state_tracker.get(canonical_id)
     if record:
-        if record.status in (IndexStatus.PENDING, IndexStatus.INDEXING):
+        if record.status in ACTIVE_INDEX_STATUSES:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=pending_message,
@@ -153,12 +154,43 @@ async def _execute_indexing_job(
     state_tracker: IndexStateTracker,
 ) -> None:
     """Background task function to execute repository indexing asynchronously."""
+
+    def _on_progress(stage: IndexStatus, progress: int, message: str) -> None:
+        state_tracker.update_progress(
+            repo_id=repo_id,
+            status=stage,
+            progress=progress,
+            message=message,
+        )
+
     try:
-        result = await indexing_service.index_repository(repo_url=repo_url, force=force)
+        result = await indexing_service.index_repository(
+            repo_url=repo_url,
+            force=force,
+            progress_callback=_on_progress,
+        )
+        completion_msg = (
+            f"Skipped re-indexing: commit {result.commit_sha[:7]} is already indexed."
+            if result.already_indexed and result.commit_sha
+            else (
+                f"Indexed {result.files_indexed} files into {result.chunks_indexed} chunks."
+                if not result.truncated
+                else (
+                    f"Indexed {result.files_indexed} files into {result.chunks_indexed} chunks "
+                    "(truncated by repository limits)."
+                )
+            )
+        )
         state_tracker.mark_completed(
             repo_id=repo_id,
             files_indexed=result.files_indexed,
             chunks_indexed=result.chunks_indexed,
+            commit_sha=result.commit_sha,
+            branch=result.branch,
+            total_bytes=result.total_bytes,
+            truncated=result.truncated,
+            truncation_reason=result.truncation_reason,
+            message=completion_msg,
         )
     except Exception as err:
         state_tracker.mark_failed(repo_id=repo_id, error_message=str(err))
@@ -180,10 +212,13 @@ def list_repositories(
         repo_id = str(entry["repo_id"])
         if vector_store.repo_exists(repo_id):
             chunk_count = vector_store.count_chunks(repo_id)
+            meta = metadata_store.get_repo_metadata(repo_id)
             items_by_id[repo_id] = RepoListItemSchema(
                 repo_id=repo_id,
+                commit_sha=meta.get("commit_sha") if meta else None,
                 files_indexed=int(entry.get("files_indexed", 0)),
                 chunks_indexed=chunk_count or int(entry.get("chunks_indexed", 0)),
+                truncated=bool(meta.get("truncated", False)) if meta else False,
                 duration_seconds=float(entry.get("duration_seconds", 0.0)),
                 indexed_at=entry.get("indexed_at"),
                 has_explanation=bool(entry.get("has_explanation", False)),
@@ -217,7 +252,7 @@ async def create_repository_index(
 ) -> CreateRepoResponse:
     """Validate repository URL, initiate background indexing, and return tracking status."""
     try:
-        owner, repo = parse_repo_url(request.url)
+        owner, repo, requested_branch = parse_repo_url_with_branch(request.url)
     except ValueError as err:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -225,22 +260,44 @@ async def create_repository_index(
         ) from err
     repo_id = f"{owner}/{repo}"
 
-    # If already indexed and force not requested, return completed immediately
+    # If already indexed and force not requested (and same branch), return ready immediately
     if not request.force and vector_store.repo_exists(repo_id):
         chunk_count = vector_store.count_chunks(repo_id)
         meta = metadata_store.get_repo_metadata(repo_id)
-        files_count = int(meta.get("files_indexed", 0)) if meta else 0
-        state_tracker.mark_completed(repo_id, files_indexed=files_count, chunks_indexed=chunk_count)
-        return CreateRepoResponse(
-            repo_id=repo_id,
-            status=IndexStatus.COMPLETED,
-            message=f"Repository '{repo_id}' is already indexed ({chunk_count} chunks).",
-        )
+        existing_branch = meta.get("default_branch") if meta else None
+        if requested_branch is None or existing_branch == requested_branch:
+            files_count = int(meta.get("files_indexed", 0)) if meta else 0
+            commit_sha = meta.get("commit_sha") if meta else None
+            total_bytes = int(meta.get("total_bytes", 0)) if meta else 0
+            truncated = bool(meta.get("truncated", False)) if meta else False
+            trunc_reason = meta.get("truncation_reason") if meta else None
+            state_tracker.mark_completed(
+                repo_id,
+                files_indexed=files_count,
+                chunks_indexed=chunk_count,
+                commit_sha=commit_sha,
+                branch=existing_branch,
+                total_bytes=total_bytes,
+                truncated=truncated,
+                truncation_reason=trunc_reason,
+                message=f"Repository '{repo_id}' is already indexed ({chunk_count} chunks).",
+            )
+            return CreateRepoResponse(
+                repo_id=repo_id,
+                status=IndexStatus.READY,
+                progress=100,
+                commit_sha=commit_sha,
+                branch=existing_branch,
+                message=f"Repository '{repo_id}' is already indexed ({chunk_count} chunks).",
+            )
 
-    # Initialize indexing state
-    state_tracker.start_indexing(repo_id)
+    # Queue background ingestion job
+    state_tracker.start_indexing(
+        repo_id,
+        branch=requested_branch,
+        message=f"Queued '{repo_id}' for ingestion.",
+    )
 
-    # Dispatch indexing job to background tasks
     background_tasks.add_task(
         _execute_indexing_job,
         repo_url=request.url,
@@ -252,8 +309,10 @@ async def create_repository_index(
 
     return CreateRepoResponse(
         repo_id=repo_id,
-        status=IndexStatus.INDEXING,
-        message=f"Indexing started for repository '{repo_id}'.",
+        status=IndexStatus.QUEUED,
+        progress=0,
+        branch=requested_branch,
+        message=f"Ingestion queued for repository '{repo_id}'.",
     )
 
 
@@ -269,7 +328,7 @@ def get_index_status(
     vector_store: BaseVectorStore = Depends(get_vector_store),
     metadata_store: RepoMetadataStore = Depends(get_metadata_store),
 ) -> StatusResponse:
-    """Return the IndexStatus and chunk statistics for a repository."""
+    """Return the IndexStatus, progress percentage, commit SHA, and statistics."""
     canonical_id = _parse_repo_id(repo_id)
 
     record = state_tracker.get(canonical_id)
@@ -277,8 +336,15 @@ def get_index_status(
         return StatusResponse(
             repo_id=canonical_id,
             status=record.status,
+            progress=record.progress,
+            message=record.message,
+            commit_sha=record.commit_sha,
+            branch=record.branch,
             files_indexed=record.files_indexed,
             chunks_indexed=record.chunks_indexed,
+            total_bytes=record.total_bytes,
+            truncated=record.truncated,
+            truncation_reason=record.truncation_reason,
             duration_seconds=record.duration_seconds,
             error=record.error_message,
         )
@@ -291,9 +357,16 @@ def get_index_status(
         duration = float(meta.get("duration_seconds", 0.0)) if meta else 0.0
         return StatusResponse(
             repo_id=canonical_id,
-            status=IndexStatus.COMPLETED,
+            status=IndexStatus.READY,
+            progress=100,
+            message=f"Ready ({count} chunks indexed).",
+            commit_sha=meta.get("commit_sha") if meta else None,
+            branch=meta.get("default_branch") if meta else None,
             files_indexed=files_indexed,
             chunks_indexed=count,
+            total_bytes=int(meta.get("total_bytes", 0)) if meta else 0,
+            truncated=bool(meta.get("truncated", False)) if meta else False,
+            truncation_reason=meta.get("truncation_reason") if meta else None,
             duration_seconds=duration,
         )
 

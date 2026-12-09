@@ -99,9 +99,15 @@ export function RepoClient({ owner, repo }: RepoClientProps) {
       const data = await fetchStatus();
       if (!active) return;
 
-      if (data && (data.status === "pending" || data.status === "indexing")) {
+      if (
+        data &&
+        (data.status === "queued" ||
+          data.status === "fetching" ||
+          data.status === "chunking" ||
+          data.status === "embedding")
+      ) {
         setIsPolling(true);
-        timer = setTimeout(poll, 2000);
+        timer = setTimeout(poll, 1200);
       } else {
         setIsPolling(false);
       }
@@ -241,7 +247,7 @@ export function RepoClient({ owner, repo }: RepoClientProps) {
             />
           </ErrorBoundary>
 
-          {statusData.status === "completed" && (
+          {statusData.status === "ready" && (
             <>
               <ErrorBoundary componentName="Repository Explanation">
                 <RepoExplanation
@@ -265,8 +271,10 @@ export function RepoClient({ owner, repo }: RepoClientProps) {
             </>
           )}
 
-          {(statusData.status === "pending" ||
-            statusData.status === "indexing") && (
+          {(statusData.status === "queued" ||
+            statusData.status === "fetching" ||
+            statusData.status === "chunking" ||
+            statusData.status === "embedding") && (
             <div
               className="mt-8 rounded-[var(--radius-md)] border border-border bg-bg-secondary p-6 text-center"
               aria-live="polite"
@@ -278,23 +286,22 @@ export function RepoClient({ owner, repo }: RepoClientProps) {
                   aria-hidden="true"
                 />
                 <h2 className="text-sm font-semibold text-text-primary">
-                  Repository indexing in progress
+                  Repository ingestion in progress ({statusData.progress}%)
                 </h2>
               </div>
               <p className="mt-2 mx-auto max-w-md text-xs text-text-secondary">
                 <strong className="font-medium text-text-primary">
-                  What happened:
+                  Current stage:
                 </strong>{" "}
-                Files are currently being retrieved from GitHub, chunked, and
-                embedded into ChromaDB.
+                {statusData.message ||
+                  "Files are being retrieved from GitHub, scanned, chunked, and embedded into ChromaDB."}
               </p>
               <p className="mt-1 mx-auto max-w-md text-xs text-text-secondary">
                 <strong className="font-medium text-text-primary">
                   What to do next:
                 </strong>{" "}
-                Stay on this page. This view polls automatically every 2 seconds
-                and will display the repository explanation and chat once
-                indexing is complete.
+                Stay on this page. It refreshes automatically and will display
+                the repository explanation and chat once ready.
               </p>
             </div>
           )}

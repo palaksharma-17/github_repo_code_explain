@@ -5,7 +5,12 @@ import { FolderTree } from "@/components/folder-tree";
 import { MarkdownAnswer } from "@/components/markdown-answer";
 import { QASection } from "@/components/qa-section";
 import { RepoExplanation } from "@/components/repo-explanation";
+import { RepoStatusPanel } from "@/components/repo-status-panel";
 import type { Citation, FileTreeNode } from "@/lib/types";
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
+}));
 
 afterEach(() => {
   cleanup();
@@ -384,5 +389,72 @@ describe("QASection multi-turn chat", () => {
     // Clear chat resets conversation
     fireEvent.click(screen.getByRole("button", { name: /Clear Chat/i }));
     expect(screen.queryByText("Follow-up explanation.")).toBeNull();
+  });
+});
+
+describe("RepoStatusPanel ingestion progress and truncation", () => {
+  it("renders progress percentage during embedding and truncation banner when ready", () => {
+    const { rerender } = render(
+      <RepoStatusPanel
+        owner="acme"
+        repo="big-repo"
+        isPolling={true}
+        onRefresh={vi.fn()}
+        statusData={{
+          repo_id: "acme/big-repo",
+          status: "embedding",
+          progress: 82,
+          message: "Generating vector embeddings (40/50 chunks)...",
+          commit_sha: null,
+          branch: "main",
+          files_indexed: 0,
+          chunks_indexed: 0,
+          total_bytes: 0,
+          truncated: false,
+          truncation_reason: null,
+          duration_seconds: 2.4,
+          error: null,
+        }}
+      />,
+    );
+
+    const progressbar = screen.getByRole("progressbar");
+    expect(progressbar.getAttribute("aria-valuenow")).toBe("82");
+    expect(screen.getByText("82%")).toBeTruthy();
+    expect(
+      screen.getByText("Generating vector embeddings (40/50 chunks)..."),
+    ).toBeTruthy();
+
+    rerender(
+      <RepoStatusPanel
+        owner="acme"
+        repo="big-repo"
+        isPolling={false}
+        onRefresh={vi.fn()}
+        statusData={{
+          repo_id: "acme/big-repo",
+          status: "ready",
+          progress: 100,
+          message: "Ready",
+          commit_sha: "deadbeef12345",
+          branch: "main",
+          files_indexed: 500,
+          chunks_indexed: 1200,
+          total_bytes: 5000000,
+          truncated: true,
+          truncation_reason: "kept top 500 of 750 eligible text files.",
+          duration_seconds: 12.1,
+          error: null,
+        }}
+      />,
+    );
+
+    expect(screen.getByText("deadbeef".slice(0, 7))).toBeTruthy();
+    expect(
+      screen.getByText(/Repository Partially Indexed \(Truncated\)/i),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("kept top 500 of 750 eligible text files."),
+    ).toBeTruthy();
   });
 });

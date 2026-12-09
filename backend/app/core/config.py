@@ -62,6 +62,11 @@ class Settings(BaseSettings):
         gt=0,
         description="Maximum file size in bytes to index",
     )
+    MAX_REPO_BYTES: int = Field(
+        default=10_000_000,
+        gt=0,
+        description="Maximum total source bytes to ingest per repository",
+    )
 
     # CORS origins
     ALLOWED_ORIGINS: list[str] = Field(

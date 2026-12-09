@@ -57,6 +57,8 @@ export function IndexedReposList() {
                 <div className="mt-0.5 text-[11px] text-text-secondary">
                   {item.files_indexed > 0 ? `${item.files_indexed} files • ` : ""}
                   {item.chunks_indexed} chunks
+                  {item.commit_sha ? ` • ${item.commit_sha.slice(0, 7)}` : ""}
+                  {item.truncated ? " • truncated" : ""}
                 </div>
               </div>
               <ArrowRight

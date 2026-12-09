@@ -5,7 +5,13 @@
  * backend/app/ingestion/state.py.
  */
 
-export type IndexStatus = "pending" | "indexing" | "completed" | "failed";
+export type IndexStatus =
+  | "queued"
+  | "fetching"
+  | "chunking"
+  | "embedding"
+  | "ready"
+  | "failed";
 
 /* ------------------------------------------------------------------ */
 /* POST /repos                                                        */
@@ -19,6 +25,9 @@ export interface CreateRepoRequest {
 export interface CreateRepoResponse {
   repo_id: string;
   status: IndexStatus;
+  progress: number;
+  commit_sha: string | null;
+  branch: string | null;
   message: string;
 }
 
@@ -29,8 +38,15 @@ export interface CreateRepoResponse {
 export interface StatusResponse {
   repo_id: string;
   status: IndexStatus;
+  progress: number;
+  message: string | null;
+  commit_sha: string | null;
+  branch: string | null;
   files_indexed: number;
   chunks_indexed: number;
+  total_bytes: number;
+  truncated: boolean;
+  truncation_reason: string | null;
   duration_seconds: number;
   error: string | null;
 }
@@ -76,8 +92,10 @@ export interface FileContentResponse {
 
 export interface RepoListItem {
   repo_id: string;
+  commit_sha: string | null;
   files_indexed: number;
   chunks_indexed: number;
+  truncated: boolean;
   duration_seconds: number;
   indexed_at: string | null;
   has_explanation: boolean;

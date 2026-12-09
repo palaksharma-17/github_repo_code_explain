@@ -112,8 +112,12 @@ class RepoMetadataStore:
         duration_seconds: float,
         default_branch: str = "HEAD",
         preserve_explanation: bool = False,
+        commit_sha: str | None = None,
+        total_bytes: int | None = None,
+        truncated: bool = False,
+        truncation_reason: str | None = None,
     ) -> dict[str, Any]:
-        """Persist repository indexing stats and file manifest to disk."""
+        """Persist repository indexing stats, commit SHA, truncation flags, and file manifest."""
         existing = self.get_repo_metadata(repo_id) if preserve_explanation else None
         manifest = [
             {
@@ -124,11 +128,18 @@ class RepoMetadataStore:
             }
             for f in files
         ]
+        computed_bytes = (
+            total_bytes if total_bytes is not None else sum(int(f.size_bytes) for f in files)
+        )
         record: dict[str, Any] = {
             "repo_id": repo_id,
             "default_branch": default_branch or "HEAD",
+            "commit_sha": commit_sha,
             "files_indexed": len(files),
             "chunks_indexed": chunks_indexed,
+            "total_bytes": computed_bytes,
+            "truncated": truncated,
+            "truncation_reason": truncation_reason,
             "duration_seconds": duration_seconds,
             "indexed_at": datetime.now(UTC).isoformat(),
             "files": manifest,
@@ -173,8 +184,12 @@ class RepoMetadataStore:
         return {
             "repo_id": repo_id,
             "default_branch": "HEAD",
+            "commit_sha": None,
             "files_indexed": len(manifest),
             "chunks_indexed": 0,
+            "total_bytes": sum(int(m["size_bytes"]) for m in manifest),
+            "truncated": False,
+            "truncation_reason": None,
             "duration_seconds": 0.0,
             "indexed_at": None,
             "files": manifest,

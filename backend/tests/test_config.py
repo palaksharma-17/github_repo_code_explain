@@ -46,6 +46,7 @@ class TestSettingsDefaults:
         assert s.CHROMA_PATH == "./chroma_data"
         assert s.MAX_REPO_FILES == 500
         assert s.MAX_FILE_BYTES == 200_000
+        assert s.MAX_REPO_BYTES == 10_000_000
         assert s.ALLOWED_ORIGINS == ["*"]
 
 

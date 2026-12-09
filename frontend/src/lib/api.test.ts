@@ -22,29 +22,44 @@ describe("API Types and Citation format", () => {
   });
 
   it("handles StatusResponse lifecycle values", () => {
-    const pendingStatus: StatusResponse = {
+    const queuedStatus: StatusResponse = {
       repo_id: "facebook/react",
-      status: "pending",
+      status: "queued",
+      progress: 0,
+      message: "Repository queued for indexing.",
+      commit_sha: null,
+      branch: "main",
       files_indexed: 0,
       chunks_indexed: 0,
+      total_bytes: 0,
+      truncated: false,
+      truncation_reason: null,
       duration_seconds: 0.0,
       error: null,
     };
 
-    expect(pendingStatus.status).toBe("pending");
-    expect(pendingStatus.files_indexed).toBe(0);
+    expect(queuedStatus.status).toBe("queued");
+    expect(queuedStatus.progress).toBe(0);
 
-    const completedStatus: StatusResponse = {
+    const readyStatus: StatusResponse = {
       repo_id: "facebook/react",
-      status: "completed",
+      status: "ready",
+      progress: 100,
+      message: "Ready",
+      commit_sha: "abc1234567890",
+      branch: "main",
       files_indexed: 124,
       chunks_indexed: 830,
+      total_bytes: 420000,
+      truncated: true,
+      truncation_reason: "Kept top 500 files",
       duration_seconds: 14.2,
       error: null,
     };
 
-    expect(completedStatus.status).toBe("completed");
-    expect(completedStatus.chunks_indexed).toBe(830);
+    expect(readyStatus.status).toBe("ready");
+    expect(readyStatus.chunks_indexed).toBe(830);
+    expect(readyStatus.truncated).toBe(true);
   });
 
   it("validates expected legal routes and endpoints", () => {

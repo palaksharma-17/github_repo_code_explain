@@ -37,16 +37,28 @@ class CreateRepoResponse(BaseModel):
 
     repo_id: str = Field(description="Normalized repository identifier: 'owner/repo'")
     status: IndexStatus = Field(description="Current indexing status of the repository")
+    progress: int = Field(default=0, ge=0, le=100, description="Ingestion progress percentage")
+    commit_sha: str | None = Field(default=None, description="Indexed commit SHA if available")
+    branch: str | None = Field(default=None, description="Target or indexed branch name")
     message: str = Field(description="Informative summary message")
 
 
 class StatusResponse(BaseModel):
-    """Status details for a repository's indexing lifecycle."""
+    """Status details and progress metrics for a repository's indexing lifecycle."""
 
     repo_id: str = Field(description="Repository identifier")
     status: IndexStatus = Field(description="Current index lifecycle state")
+    progress: int = Field(default=0, ge=0, le=100, description="Ingestion progress percentage")
+    message: str | None = Field(default=None, description="Current stage or completion message")
+    commit_sha: str | None = Field(default=None, description="Indexed commit SHA")
+    branch: str | None = Field(default=None, description="Indexed branch name")
     files_indexed: int = Field(default=0, description="Total files fetched and indexed")
     chunks_indexed: int = Field(default=0, description="Total chunks embedded in vector store")
+    total_bytes: int = Field(default=0, description="Total source bytes indexed")
+    truncated: bool = Field(default=False, description="Whether repo ingestion hit size/file caps")
+    truncation_reason: str | None = Field(
+        default=None, description="Human-readable explanation if repository was truncated"
+    )
     duration_seconds: float = Field(default=0.0, description="Elapsed or total processing time")
     error: str | None = Field(default=None, description="Error message if indexing failed")
 
@@ -111,8 +123,10 @@ class RepoListItemSchema(BaseModel):
     """Summary metadata for a single indexed repository."""
 
     repo_id: str
+    commit_sha: str | None = None
     files_indexed: int = 0
     chunks_indexed: int = 0
+    truncated: bool = False
     duration_seconds: float = 0.0
     indexed_at: str | None = None
     has_explanation: bool = False

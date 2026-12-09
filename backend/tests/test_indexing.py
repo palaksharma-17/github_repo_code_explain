@@ -154,3 +154,74 @@ def test_delete_repository(
 ) -> None:
     indexing_service.delete_repository("https://github.com/owner/demo-repo")
     assert ephemeral_store.repo_exists("owner/demo-repo") is False
+
+
+@pytest.mark.asyncio
+async def test_index_skips_when_commit_sha_unchanged_and_tracks_progress(
+    ephemeral_store: ChromaVectorStore,
+    tmp_path: Path,
+) -> None:
+    import base64
+
+    from app.ingestion.state import IndexStatus
+
+    class FakeGitHubClient(GitHubClient):
+        def __init__(self) -> None:
+            super().__init__(token="", max_files=10, max_file_bytes=50_000)
+            self.sha = "sha_v1_123456"
+            self.fetch_calls = 0
+
+        async def get_default_branch(self, owner: str, repo: str, client=None) -> str:
+            return "main"
+
+        async def get_commit_sha(self, owner: str, repo: str, ref: str, client=None) -> str | None:
+            return self.sha
+
+        async def get_file_tree_with_meta(self, owner: str, repo: str, branch: str, client=None):
+            return (
+                [{"path": "app.py", "type": "blob", "size": 15, "sha": "b1"}],
+                False,
+                "tree_sha",
+            )
+
+        async def _get_blob_content_with_client(
+            self, owner: str, repo: str, sha: str, client=None
+        ) -> str:
+            self.fetch_calls += 1
+            raw = base64.b64encode(b"def main():\n    return 1\n")
+            return base64.b64decode(raw).decode("utf-8")
+
+    gh = FakeGitHubClient()
+    service = IndexingService(
+        github_client=gh,
+        chunker=CodeChunker(chunk_size_lines=20, chunk_overlap_lines=5),
+        embedding_model=MockEmbedder(),
+        vector_store=ephemeral_store,
+        file_storage_dir=tmp_path / "files",
+    )
+
+    stages: list[tuple[IndexStatus, int]] = []
+    res1 = await service.index_repository(
+        "https://github.com/acme/svc",
+        progress_callback=lambda st, pct, _msg: stages.append((st, pct)),
+    )
+    assert res1.already_indexed is False
+    assert res1.commit_sha == "sha_v1_123456"
+    assert res1.branch == "main"
+    assert gh.fetch_calls == 1
+    assert any(st == IndexStatus.FETCHING for st, _ in stages)
+    assert any(st == IndexStatus.CHUNKING for st, _ in stages)
+    assert any(st == IndexStatus.EMBEDDING for st, _ in stages)
+
+    # Even with force=True, identical remote commit SHA skips re-indexing
+    res2 = await service.index_repository("https://github.com/acme/svc", force=True)
+    assert res2.already_indexed is True
+    assert res2.commit_sha == "sha_v1_123456"
+    assert gh.fetch_calls == 1
+
+    # When remote commit SHA advances, repository is re-indexed
+    gh.sha = "sha_v2_abcdef"
+    res3 = await service.index_repository("https://github.com/acme/svc", force=True)
+    assert res3.already_indexed is False
+    assert res3.commit_sha == "sha_v2_abcdef"
+    assert gh.fetch_calls == 2

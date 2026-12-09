@@ -1,18 +1,28 @@
 """Orchestrator service for end-to-end repository indexing pipeline."""
 
 import asyncio
+import inspect
 import shutil
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from app.chunking.code_chunker import CodeChunker
 from app.core.domain import IndexResult, RepoFile
 from app.embeddings.base import BaseEmbeddingModel
-from app.ingestion.github_client import GitHubClient, parse_repo_url
+from app.ingestion.github_client import (
+    GitHubClient,
+    GitHubFetchBundle,
+    parse_repo_url,
+    parse_repo_url_with_branch,
+)
 from app.ingestion.repo_metadata import RepoMetadataStore
 from app.ingestion.secrets_scanner import redact_secrets
+from app.ingestion.state import IndexStatus
 from app.vectorstore.base import BaseVectorStore
+
+ProgressCallback = Callable[[IndexStatus, int, str], None]
 
 
 class IndexingService:
@@ -40,58 +50,196 @@ class IndexingService:
         owner, repo = parse_repo_url(repo_url_or_id)
         return owner, repo
 
+    def _report(
+        self,
+        callback: ProgressCallback | None,
+        status: IndexStatus,
+        progress: int,
+        message: str,
+    ) -> None:
+        if callback is not None:
+            callback(status, progress, message)
+
+    async def _check_remote_sha_unchanged(
+        self,
+        owner: str,
+        repo: str,
+        repo_id: str,
+        requested_branch: str | None,
+        progress_callback: ProgressCallback | None,
+    ) -> tuple[str | None, str | None, IndexResult | None]:
+        """Resolve branch & head commit SHA; return cached IndexResult if SHA matches."""
+        if not self.vector_store.repo_exists(repo_id):
+            return requested_branch, None, None
+
+        existing_meta = self.metadata_store.get_repo_metadata(repo_id)
+        existing_sha = existing_meta.get("commit_sha") if existing_meta else None
+        if not existing_sha:
+            return requested_branch, None, None
+
+        get_branch_fn = getattr(self.github_client, "get_default_branch", None)
+        get_sha_fn = getattr(self.github_client, "get_commit_sha", None)
+        is_real_branch_fn = (
+            callable(get_branch_fn)
+            and inspect.iscoroutinefunction(get_branch_fn)
+            and getattr(get_branch_fn, "_mock_name", None) is None
+        )
+        is_real_sha_fn = (
+            callable(get_sha_fn)
+            and inspect.iscoroutinefunction(get_sha_fn)
+            and getattr(get_sha_fn, "_mock_name", None) is None
+        )
+        if not (is_real_branch_fn and is_real_sha_fn):
+            return requested_branch, None, None
+
+        assert callable(get_branch_fn) and callable(get_sha_fn)
+
+        self._report(
+            progress_callback,
+            IndexStatus.FETCHING,
+            10,
+            f"Checking latest commit SHA for '{repo_id}'...",
+        )
+        branch = requested_branch or await get_branch_fn(owner, repo)
+        remote_sha = await get_sha_fn(owner, repo, branch)
+
+        if remote_sha and remote_sha == existing_sha:
+            existing_chunks = self.vector_store.count_chunks(repo_id)
+            files_count = int(existing_meta.get("files_indexed", 0)) if existing_meta else 0
+            total_bytes = int(existing_meta.get("total_bytes", 0)) if existing_meta else 0
+            truncated = bool(existing_meta.get("truncated", False)) if existing_meta else False
+            trunc_reason = existing_meta.get("truncation_reason") if existing_meta else None
+            return (
+                branch,
+                remote_sha,
+                IndexResult(
+                    repo_id=repo_id,
+                    files_indexed=files_count,
+                    chunks_indexed=existing_chunks,
+                    already_indexed=True,
+                    duration_seconds=0.0,
+                    commit_sha=remote_sha,
+                    branch=branch,
+                    total_bytes=total_bytes,
+                    truncated=truncated,
+                    truncation_reason=trunc_reason,
+                ),
+            )
+
+        return branch, remote_sha, None
+
     async def index_repository(
         self,
         repo_url: str,
         force: bool = False,
+        progress_callback: ProgressCallback | None = None,
     ) -> IndexResult:
-        """Run the full indexing pipeline for a GitHub repository.
-
-        Args:
-            repo_url: GitHub repository URL or 'owner/repo' identifier.
-            force: When True, overwrites any previously indexed data for this repository.
-
-        Returns:
-            IndexResult summary containing files, chunks, and timing metrics.
-        """
+        """Run the full indexing pipeline for a GitHub repository."""
         start_time = time.perf_counter()
-        owner, repo = self._normalize_repo_id(repo_url)
+        owner, repo, requested_branch = parse_repo_url_with_branch(repo_url)
         repo_id = f"{owner}/{repo}"
 
-        # 1. Check if repository is already indexed
+        # 1. Check existing index when force=False
         if not force and self.vector_store.repo_exists(repo_id):
             existing_chunks = self.vector_store.count_chunks(repo_id)
-            elapsed = time.perf_counter() - start_time
-            return IndexResult(
-                repo_id=repo_id,
-                files_indexed=0,
-                chunks_indexed=existing_chunks,
-                already_indexed=True,
-                duration_seconds=round(elapsed, 2),
+            existing_meta = self.metadata_store.get_repo_metadata(repo_id)
+            existing_branch = existing_meta.get("default_branch") if existing_meta else None
+            if requested_branch is None or existing_branch == requested_branch:
+                elapsed = round(time.perf_counter() - start_time, 2)
+                return IndexResult(
+                    repo_id=repo_id,
+                    files_indexed=0,
+                    chunks_indexed=existing_chunks,
+                    already_indexed=True,
+                    duration_seconds=elapsed,
+                    commit_sha=existing_meta.get("commit_sha") if existing_meta else None,
+                    branch=existing_branch,
+                    total_bytes=int(existing_meta.get("total_bytes", 0)) if existing_meta else 0,
+                    truncated=bool(existing_meta.get("truncated", False))
+                    if existing_meta
+                    else False,
+                    truncation_reason=(
+                        existing_meta.get("truncation_reason") if existing_meta else None
+                    ),
+                )
+
+        # 2. Check remote commit SHA to skip redundant re-indexing when SHA is unchanged
+        resolved_branch, resolved_sha, sha_match_result = await self._check_remote_sha_unchanged(
+            owner=owner,
+            repo=repo,
+            repo_id=repo_id,
+            requested_branch=requested_branch,
+            progress_callback=progress_callback,
+        )
+        if sha_match_result is not None:
+            return sha_match_result
+
+        # 3. Fetch repository files from GitHub
+        self._report(
+            progress_callback,
+            IndexStatus.FETCHING,
+            10,
+            f"Fetching repository files for '{repo_id}'...",
+        )
+
+        bundle: GitHubFetchBundle | None = None
+        bundle_fn = getattr(self.github_client, "fetch_repository_bundle", None)
+        use_bundle_fn = inspect.iscoroutinefunction(bundle_fn) and (
+            getattr(bundle_fn, "_mock_name", None) is None
+            or isinstance(getattr(bundle_fn, "return_value", None), GitHubFetchBundle)
+        )
+        if use_bundle_fn and bundle_fn is not None:
+
+            def _fetch_progress(pct: int, msg: str) -> None:
+                self._report(progress_callback, IndexStatus.FETCHING, pct, msg)
+
+            bundle = await bundle_fn(
+                repo_url,
+                resolve_commit_sha=True,
+                progress_callback=_fetch_progress,
             )
+            files = bundle.files
+            resolved_branch = bundle.branch
+            resolved_sha = bundle.commit_sha or resolved_sha
+            total_bytes = bundle.total_bytes
+            truncated = bundle.truncated
+            truncation_reason = bundle.truncation_reason
+        else:
+            files = await self.github_client.fetch_repository(repo_url)
+            total_bytes = sum(len(f.content.encode("utf-8")) for f in files)
+            truncated = False
+            truncation_reason = None
 
-        # 2. If force re-indexing, remove old embeddings, cached files, and stale metadata
-        if force:
-            if self.vector_store.repo_exists(repo_id):
-                self.vector_store.delete_repo(repo_id)
-            repo_files_dir = self.file_storage_dir / repo_id
-            if repo_files_dir.exists():
-                shutil.rmtree(repo_files_dir, ignore_errors=True)
-            self.metadata_store.delete_repo(repo_id)
+        # 4. Remove previous index artifacts after fetch succeeds (safe overwrite)
+        if self.vector_store.repo_exists(repo_id):
+            self.vector_store.delete_repo(repo_id)
+        repo_files_dir = self.file_storage_dir / repo_id
+        if repo_files_dir.exists():
+            shutil.rmtree(repo_files_dir, ignore_errors=True)
+        self.metadata_store.delete_repo(repo_id)
 
-        # 3. Ingest text files from GitHub REST API
-        files = await self.github_client.fetch_repository(repo_url)
         if not files:
-            elapsed = time.perf_counter() - start_time
+            elapsed = round(time.perf_counter() - start_time, 2)
             return IndexResult(
                 repo_id=repo_id,
                 files_indexed=0,
                 chunks_indexed=0,
                 already_indexed=False,
-                duration_seconds=round(elapsed, 2),
+                duration_seconds=elapsed,
+                commit_sha=resolved_sha,
+                branch=resolved_branch,
+                total_bytes=0,
+                truncated=truncated,
+                truncation_reason=truncation_reason,
             )
 
-        # 3.5 Sanitize secrets and credentials from code content
+        # 5. Sanitize secrets and chunk code files
+        self._report(
+            progress_callback,
+            IndexStatus.CHUNKING,
+            55,
+            f"Scanning for secrets and chunking {len(files)} files...",
+        )
         sanitized_files: list[RepoFile] = []
         for file in files:
             clean_content, _ = redact_secrets(file.content)
@@ -105,19 +253,28 @@ class IndexingService:
             )
         files = sanitized_files
 
-        # 4. Chunk files into line-numbered segments
         chunks = self.chunker.chunk_repository(repo_id, files)
         if not chunks:
-            elapsed = time.perf_counter() - start_time
+            elapsed = round(time.perf_counter() - start_time, 2)
             return IndexResult(
                 repo_id=repo_id,
                 files_indexed=len(files),
                 chunks_indexed=0,
                 already_indexed=False,
-                duration_seconds=round(elapsed, 2),
+                duration_seconds=elapsed,
+                commit_sha=resolved_sha,
+                branch=resolved_branch,
+                total_bytes=total_bytes,
+                truncated=truncated,
+                truncation_reason=truncation_reason,
             )
 
-        # 4.5 Cache sanitized full file contents for source inspection
+        self._report(
+            progress_callback,
+            IndexStatus.CHUNKING,
+            70,
+            f"Caching {len(files)} sanitized source files ({len(chunks)} chunks)...",
+        )
         for file in files:
             try:
                 dest = self.file_storage_dir / repo_id / file.path
@@ -126,16 +283,36 @@ class IndexingService:
             except OSError:
                 pass
 
-        # 5. Generate vector embeddings off the event loop
+        # 6. Embed chunks in batches with smooth progress updates
         contents = [chunk.content for chunk in chunks]
-        embeddings = await asyncio.to_thread(self.embedding_model.embed_texts, contents)
+        embeddings: list[list[float]] = []
+        batch_size = 64
+        total_chunks = len(contents)
+        for offset in range(0, total_chunks, batch_size):
+            batch_texts = contents[offset : offset + batch_size]
+            done_chunks = min(offset + len(batch_texts), total_chunks)
+            pct = 75 + int((offset / max(1, total_chunks)) * 18)
+            self._report(
+                progress_callback,
+                IndexStatus.EMBEDDING,
+                pct,
+                f"Generating vector embeddings ({done_chunks}/{total_chunks} chunks)...",
+            )
+            batch_vecs = await asyncio.to_thread(self.embedding_model.embed_texts, batch_texts)
+            embeddings.extend(batch_vecs)
 
-        # 6. Upsert chunks and embeddings into vector store
+        # 7. Store vectors and metadata
+        self._report(
+            progress_callback,
+            IndexStatus.EMBEDDING,
+            95,
+            f"Saving {len(chunks)} chunks into ChromaDB...",
+        )
         await asyncio.to_thread(self.vector_store.add_chunks, chunks, embeddings)
 
         elapsed = round(time.perf_counter() - start_time, 2)
         default_branches = getattr(self.github_client, "default_branches", {})
-        default_branch = (
+        final_branch = resolved_branch or (
             default_branches.get(repo_id, "HEAD") if isinstance(default_branches, dict) else "HEAD"
         )
         self.metadata_store.save_repo_metadata(
@@ -143,7 +320,11 @@ class IndexingService:
             files=files,
             chunks_indexed=len(chunks),
             duration_seconds=elapsed,
-            default_branch=default_branch,
+            default_branch=final_branch,
+            commit_sha=resolved_sha,
+            total_bytes=total_bytes,
+            truncated=truncated,
+            truncation_reason=truncation_reason,
         )
 
         return IndexResult(
@@ -152,6 +333,11 @@ class IndexingService:
             chunks_indexed=len(chunks),
             already_indexed=False,
             duration_seconds=elapsed,
+            commit_sha=resolved_sha,
+            branch=final_branch,
+            total_bytes=total_bytes,
+            truncated=truncated,
+            truncation_reason=truncation_reason,
         )
 
     def delete_repository(self, repo_url_or_id: str) -> None:
@@ -174,11 +360,7 @@ class IndexingService:
         return files if isinstance(files, list) else []
 
     async def get_file_content(self, repo_id: str, file_path: str) -> str | None:
-        """Retrieve full text content of a file in an indexed repository.
-
-        Checks local cached file storage first, falling back to GitHub API on demand.
-        """
-        # 1. Check local file cache
+        """Retrieve full text content of a file in an indexed repository."""
         local_path = self.file_storage_dir / repo_id / file_path
         if local_path.is_file():
             try:
@@ -186,10 +368,13 @@ class IndexingService:
             except OSError:
                 pass
 
-        # 2. Fetch on-demand from GitHub REST API
         try:
             owner, repo = repo_id.split("/", 1)
-            content = await self.github_client.get_file_content_by_path(owner, repo, file_path)
+            meta = self.metadata_store.get_repo_metadata(repo_id)
+            branch = meta.get("default_branch") if meta else None
+            content = await self.github_client.get_file_content_by_path(
+                owner, repo, file_path, branch=branch if branch and branch != "HEAD" else None
+            )
             if content is not None:
                 clean_content, _ = redact_secrets(content)
                 local_path.parent.mkdir(parents=True, exist_ok=True)

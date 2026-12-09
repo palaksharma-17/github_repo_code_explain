@@ -110,3 +110,8 @@ class IndexResult:
     chunks_indexed: int
     already_indexed: bool = False
     duration_seconds: float = 0.0
+    commit_sha: str | None = None
+    branch: str | None = None
+    total_bytes: int = 0
+    truncated: bool = False
+    truncation_reason: str | None = None

@@ -104,8 +104,9 @@ class TestCreateRepoEndpoint:
         assert response.status_code == 200
         data = response.json()
         assert data["repo_id"] == "octocat/Hello-World"
-        assert data["status"] == "indexing"
-        assert "Indexing started" in data["message"]
+        assert data["status"] == "queued"
+        assert data["progress"] == 0
+        assert "queued" in data["message"].lower()
 
     def test_create_repo_already_indexed(
         self,
@@ -123,8 +124,33 @@ class TestCreateRepoEndpoint:
         assert response.status_code == 200
         data = response.json()
         assert data["repo_id"] == "octocat/Hello-World"
-        assert data["status"] == "completed"
+        assert data["status"] == "ready"
+        assert data["progress"] == 100
         assert "already indexed" in data["message"]
+
+    def test_create_repo_accepts_tree_branch_url(
+        self,
+        client: TestClient,
+        mock_indexing_service: IndexingService,
+        mock_vector_store: BaseVectorStore,
+    ) -> None:
+        mock_vector_store.repo_exists.return_value = False
+        mock_indexing_service.index_repository.return_value = IndexResult(
+            repo_id="pallets/flask",
+            files_indexed=2,
+            chunks_indexed=4,
+            branch="main",
+        )
+
+        response = client.post(
+            "/repos",
+            json={"url": "https://github.com/pallets/flask/tree/main"},
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert data["repo_id"] == "pallets/flask"
+        assert data["branch"] == "main"
+        assert data["status"] == "queued"
 
     def test_create_repo_bad_url_returns_consistent_error(self, client: TestClient) -> None:
         response = client.post(
@@ -147,13 +173,25 @@ class TestGetStatusEndpoint:
         client: TestClient,
         test_state_tracker: IndexStateTracker,
     ) -> None:
-        test_state_tracker.start_indexing("pallets/flask")
+        from app.ingestion.state import IndexStatus
+
+        test_state_tracker.start_indexing("pallets/flask", branch="main")
+        test_state_tracker.update_progress(
+            "pallets/flask",
+            IndexStatus.EMBEDDING,
+            82,
+            "Generating embeddings...",
+            commit_sha="abc1234def",
+        )
 
         response = client.get("/repos/pallets/flask/status")
         assert response.status_code == 200
         data = response.json()
         assert data["repo_id"] == "pallets/flask"
-        assert data["status"] == "indexing"
+        assert data["status"] == "embedding"
+        assert data["progress"] == 82
+        assert data["commit_sha"] == "abc1234def"
+        assert data["branch"] == "main"
 
     def test_get_status_unknown_repo_returns_404(
         self,

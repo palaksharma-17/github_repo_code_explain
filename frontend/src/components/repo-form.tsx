@@ -71,7 +71,7 @@ export function RepoForm() {
               setUrl(e.target.value);
               if (errorInfo) setErrorInfo(null);
             }}
-            placeholder="https://github.com/owner/repo or owner/repo"
+            placeholder="https://github.com/owner/repo, .../tree/branch, or owner/repo"
             disabled={loading}
             autoComplete="url"
             aria-invalid={errorInfo !== null}
