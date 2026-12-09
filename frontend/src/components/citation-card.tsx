@@ -55,7 +55,7 @@ export function CitationCard({
           type="button"
           onClick={handleTriggerClick}
           aria-haspopup="dialog"
-          aria-label={`Open file ${citation.file_path} at lines ${citation.start_line} to ${citation.end_line} in side viewer`}
+          aria-label={`${citation.file_path}:${lineRangeText} - inspect source code in viewer`}
           className="flex items-center gap-1.5 min-w-0 font-mono text-left text-text-primary transition-colors duration-150 hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-sm px-1 py-0.5"
         >
           <FileCode
@@ -81,8 +81,8 @@ export function CitationCard({
               type="button"
               onClick={handleTriggerClick}
               aria-haspopup="dialog"
-              aria-label={`Inspect ${citation.file_path} in side panel`}
-              className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] border border-accent/40 bg-accent/10 px-2 py-1 text-[11px] font-medium text-accent transition-colors duration-150 hover:bg-accent/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              aria-label={`Inspect ${citation.file_path}:${lineRangeText}`}
+              className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] border border-border-strong bg-bg-primary px-2 py-1 text-[11px] font-medium text-text-primary transition-colors duration-150 hover:border-accent hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               <PanelRightOpen size={12} aria-hidden="true" />
               <span>Inspect</span>
@@ -93,8 +93,8 @@ export function CitationCard({
             type="button"
             onClick={handleCopy}
             title="Copy cited snippet"
-            aria-label="Copy cited code snippet"
-            className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] border border-border bg-bg-primary px-2 py-1 text-[11px] text-text-secondary transition-colors duration-150 hover:bg-bg-tertiary hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            aria-label={`Copy code snippet for ${citation.file_path}:${lineRangeText}`}
+            className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] border border-border bg-bg-primary px-2 py-1 text-[11px] font-medium text-text-primary transition-colors duration-150 hover:bg-bg-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             {copied ? (
               <>
@@ -114,8 +114,8 @@ export function CitationCard({
             target="_blank"
             rel="noopener noreferrer"
             title="Open on GitHub"
-            aria-label={`Open ${citation.file_path} lines ${citation.start_line} to ${citation.end_line} on GitHub`}
-            className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] border border-border bg-bg-primary px-2 py-1 text-[11px] text-text-secondary transition-colors duration-150 hover:bg-bg-tertiary hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            aria-label={`Open ${citation.file_path}:${lineRangeText} on GitHub`}
+            className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] border border-border bg-bg-primary px-2 py-1 text-[11px] font-medium text-text-primary transition-colors duration-150 hover:bg-bg-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             <ExternalLink size={12} aria-hidden="true" />
             <span className="hidden sm:inline">GitHub</span>
@@ -132,17 +132,6 @@ export function CitationCard({
           }
         }}
         title="Click to inspect this file in the side panel"
-        role="button"
-        tabIndex={0}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault();
-            if (triggerButtonRef.current && onOpenViewer) {
-              onOpenViewer(citation, triggerButtonRef.current);
-            }
-          }
-        }}
-        aria-label={`Code snippet preview for ${citation.file_path}. Click to view file.`}
       >
         <pre className="p-2 text-[11px] leading-relaxed bg-bg-code rounded-[var(--radius-sm)] text-text-primary border border-border hover:border-accent/40 transition-colors">
           <code>{citation.snippet}</code>

@@ -128,7 +128,7 @@ export function RepoStatusPanel({
                 type="button"
                 onClick={() => setShowConfirmDelete(false)}
                 disabled={isDeleting}
-                className="rounded-[var(--radius-md)] border border-border bg-bg-primary px-2.5 py-1 text-xs font-medium text-text-secondary transition-colors duration-150 hover:bg-bg-tertiary"
+                className="rounded-[var(--radius-md)] border border-border bg-bg-primary px-2.5 py-1 text-xs font-medium text-text-primary transition-colors duration-150 hover:bg-bg-tertiary"
               >
                 Cancel
               </button>

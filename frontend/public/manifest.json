@@ -18,10 +18,15 @@
       "type": "image/png"
     },
     {
-      "src": "/favicon.svg",
+      "src": "/icon.svg",
       "sizes": "64x64",
       "type": "image/svg+xml",
-      "purpose": "any"
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png"
     }
   ]
 }

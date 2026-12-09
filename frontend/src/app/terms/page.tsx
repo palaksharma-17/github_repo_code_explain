@@ -8,6 +8,9 @@ export const metadata: Metadata = {
   title: "Terms and Conditions",
   description:
     "Terms and conditions for Code Explainer. Outlines acceptable use, ownership, citations, and service disclaimers.",
+  alternates: {
+    canonical: "/terms",
+  },
 };
 
 export default function TermsPage() {

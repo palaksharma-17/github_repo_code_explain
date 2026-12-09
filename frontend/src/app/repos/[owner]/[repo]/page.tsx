@@ -11,13 +11,33 @@ interface PageProps {
   }>;
 }
 
+export async function generateStaticParams() {
+  return [
+    { owner: "demo-corp", repo: "user-service" },
+  ];
+}
+
 export async function generateMetadata({
   params,
 }: PageProps): Promise<Metadata> {
   const { owner, repo } = await params;
+  const path = `/repos/${owner}/${repo}`;
   return {
     title: `${owner}/${repo}`,
     description: `Inspect code and ask questions about the ${owner}/${repo} repository with line-level source citations.`,
+    alternates: {
+      canonical: path,
+    },
+    openGraph: {
+      title: `${owner}/${repo} | Code Explainer`,
+      description: `Inspect code and ask questions about ${owner}/${repo} with line-level source citations.`,
+      url: path,
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: `${owner}/${repo} | Code Explainer`,
+      description: `Inspect code and ask questions about ${owner}/${repo} with line-level source citations.`,
+    },
   };
 }
 
