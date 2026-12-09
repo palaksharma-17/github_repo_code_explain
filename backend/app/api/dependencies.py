@@ -115,19 +115,23 @@ def get_indexing_service(
 
 
 def get_query_service(
+    settings: Settings = Depends(get_settings),
     vector_store: BaseVectorStore = Depends(get_vector_store),
     embedding_model: BaseEmbeddingModel = Depends(get_embedding_model),
     llm_service: ClaudeLLMService = Depends(get_llm_service),
 ) -> QueryService:
-    """Provide the semantic code retrieval and RAG query service."""
+    """Provide the hybrid code retrieval and RAG query service."""
     return QueryService(
         vector_store=vector_store,
         embedding_model=embedding_model,
         llm_service=llm_service,
+        default_top_k=settings.RETRIEVAL_TOP_K,
+        context_token_budget=settings.CONTEXT_TOKEN_BUDGET,
     )
 
 
 def get_explain_service(
+    settings: Settings = Depends(get_settings),
     vector_store: BaseVectorStore = Depends(get_vector_store),
     embedding_model: BaseEmbeddingModel = Depends(get_embedding_model),
     llm_service: ClaudeLLMService = Depends(get_llm_service),
@@ -141,4 +145,5 @@ def get_explain_service(
         llm_service=llm_service,
         indexing_service=indexing_service,
         metadata_store=metadata_store,
+        context_token_budget=max(settings.CONTEXT_TOKEN_BUDGET * 2, 6000),
     )

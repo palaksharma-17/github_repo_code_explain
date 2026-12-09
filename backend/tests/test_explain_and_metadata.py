@@ -275,7 +275,7 @@ class TestRepoExplainService:
         }
 
         llm = MagicMock(spec=ClaudeLLMService)
-        llm.model = "claude-3-7-sonnet-20250219"
+        llm.model = "claude-sonnet-5-5"
         llm.generate_answer = AsyncMock(return_value=f"```json\n{json.dumps(llm_payload)}\n```")
 
         explain = RepoExplainService(

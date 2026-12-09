@@ -192,6 +192,7 @@ describe("RepoExplanation", () => {
                 title: "Start server",
                 command: "uvicorn main:app --port 8000",
                 notes: "Runs locally",
+                citation: "README.md#L5-L8",
               },
             ],
           },
@@ -202,6 +203,14 @@ describe("RepoExplanation", () => {
               end_line: 10,
               title: "Application Entry",
               description: "Defines FastAPI routes",
+            },
+          ],
+          notable_dependencies: [
+            {
+              name: "fastapi",
+              version: ">=0.115",
+              purpose: "HTTP API framework",
+              citation: "requirements.txt#L1-L2",
             },
           ],
           suggested_questions: ["How are routes configured?"],
@@ -231,10 +240,21 @@ describe("RepoExplanation", () => {
     expect(screen.getByText("Modular API backend.")).toBeTruthy();
     expect(screen.getByText("uvicorn main:app --port 8000")).toBeTruthy();
     expect(screen.getByText("Application Entry")).toBeTruthy();
+    expect(screen.getByText("fastapi")).toBeTruthy();
     expect(screen.getByText("Root contains main.py.")).toBeTruthy();
     expect(onSuggestedQuestions).toHaveBeenCalledWith([
       "How are routes configured?",
     ]);
+
+    fireEvent.click(screen.getByRole("button", { name: "requirements.txt#L1-L2" }));
+    expect(onOpenCitation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        file_path: "requirements.txt",
+        start_line: 1,
+        end_line: 2,
+      }),
+      expect.anything(),
+    );
 
     fireEvent.click(screen.getByRole("button", { name: /Inspect Source/i }));
     expect(onOpenCitation).toHaveBeenCalledWith(

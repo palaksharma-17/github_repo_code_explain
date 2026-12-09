@@ -635,7 +635,15 @@ async def ask_question(
                 top_k=request.top_k,
             )
         )
-        return StreamingResponse(generator, media_type="text/event-stream")
+        return StreamingResponse(
+            generator,
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            },
+        )
 
     try:
         response = (

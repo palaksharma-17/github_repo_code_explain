@@ -39,7 +39,7 @@ class Settings(BaseSettings):
 
     # Models & storage (configurable via env, defaults provided)
     CLAUDE_MODEL: str = Field(
-        default="claude-3-7-sonnet-20250219",
+        default="claude-sonnet-5-5",
         description="Anthropic Claude model identifier",
     )
     EMBEDDING_MODEL: str = Field(
@@ -49,6 +49,20 @@ class Settings(BaseSettings):
     CHROMA_PATH: str = Field(
         default="./chroma_data",
         description="Local filesystem directory path for ChromaDB persistence",
+    )
+
+    # RAG retrieval & context configuration
+    RETRIEVAL_TOP_K: int = Field(
+        default=6,
+        ge=1,
+        le=20,
+        description="Default number of hybrid-retrieved chunks passed to Claude",
+    )
+    CONTEXT_TOKEN_BUDGET: int = Field(
+        default=4000,
+        ge=500,
+        le=32000,
+        description="Approximate token budget allocated for retrieved code context",
     )
 
     # Ingestion constraints

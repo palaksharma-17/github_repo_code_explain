@@ -263,7 +263,7 @@ class TestAskEndpoint:
             question="Where is main?",
             answer="In `main.py` [main.py#L1-L10].",
             citations=[citation],
-            model="claude-3-7-sonnet-20250219",
+            model="claude-sonnet-5-5",
         )
 
         response = client.post(

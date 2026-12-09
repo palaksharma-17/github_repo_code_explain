@@ -83,6 +83,28 @@ class ChromaVectorStore(BaseVectorStore):
                 metadatas=metadatas,
             )
 
+    @staticmethod
+    def _chunk_from_record(
+        repo_id: str,
+        content: str,
+        meta: Mapping[str, Any] | None,
+    ) -> CodeChunk:
+        """Reconstruct a CodeChunk domain instance from Chroma document + metadata."""
+        meta_dict = meta if isinstance(meta, Mapping) else {}
+        raw_sha = meta_dict.get("commit_sha", "")
+        commit_sha = str(raw_sha) if raw_sha else None
+        chunk_type = str(meta_dict.get("chunk_type", "code_window") or "code_window")
+        return CodeChunk(
+            repo_id=str(meta_dict.get("repo_id", repo_id)),
+            file_path=str(meta_dict.get("file_path", "")),
+            start_line=int(meta_dict.get("start_line", 1)),
+            end_line=int(meta_dict.get("end_line", 1)),
+            content=content,
+            language=str(meta_dict.get("language", "text")),
+            commit_sha=commit_sha,
+            chunk_type=chunk_type,
+        )
+
     def search(
         self,
         query_embedding: list[float],
@@ -124,21 +146,7 @@ class ChromaVectorStore(BaseVectorStore):
 
             # Convert cosine distance (0 to 2) to similarity score in [0.0, 2.0]
             score = round(max(0.0, min(2.0, 1.0 - (dist / 2.0))), 4)
-
-            raw_sha = meta.get("commit_sha", "")
-            commit_sha = str(raw_sha) if raw_sha else None
-            chunk_type = str(meta.get("chunk_type", "code_window") or "code_window")
-
-            chunk = CodeChunk(
-                repo_id=str(meta.get("repo_id", repo_id)),
-                file_path=str(meta.get("file_path", "")),
-                start_line=int(meta.get("start_line", 1)),
-                end_line=int(meta.get("end_line", 1)),
-                content=content,
-                language=str(meta.get("language", "text")),
-                commit_sha=commit_sha,
-                chunk_type=chunk_type,
-            )
+            chunk = self._chunk_from_record(repo_id, content, meta)
             retrieval_results.append(RetrievalResult(chunk=chunk, score=score))
 
         return retrieval_results
@@ -170,6 +178,25 @@ class ChromaVectorStore(BaseVectorStore):
         }
         return sorted(repos)
 
+    def get_repo_chunks(self, repo_id: str) -> list[CodeChunk]:
+        """Return all stored CodeChunk records for a repository (for BM25 hybrid search)."""
+        if self._collection.count() == 0:
+            return []
+        res = self._collection.get(
+            where={"repo_id": repo_id},
+            include=[IncludeEnum.documents, IncludeEnum.metadatas],
+        )
+        ids_list = res.get("ids") or []
+        docs_list = res.get("documents") or []
+        metas_list = res.get("metadatas") or []
+
+        chunks: list[CodeChunk] = []
+        for i, _ in enumerate(ids_list):
+            content = str(docs_list[i]) if i < len(docs_list) else ""
+            meta = metas_list[i] if i < len(metas_list) else {}
+            chunks.append(self._chunk_from_record(repo_id, content, meta))
+        return chunks
+
     def get_repo_map(self, repo_id: str) -> CodeChunk | None:
         """Fetch the repository-level structural map chunk if indexed."""
         res = self._collection.get(
@@ -184,14 +211,4 @@ class ChromaVectorStore(BaseVectorStore):
         metas = res.get("metadatas") or []
         content = str(docs[0]) if docs else ""
         meta = metas[0] if metas and isinstance(metas[0], dict) else {}
-        raw_sha = meta.get("commit_sha", "")
-        return CodeChunk(
-            repo_id=str(meta.get("repo_id", repo_id)),
-            file_path=str(meta.get("file_path", "__repo_map__.md")),
-            start_line=int(meta.get("start_line", 1)),
-            end_line=int(meta.get("end_line", max(1, len(content.splitlines())))),
-            content=content,
-            language=str(meta.get("language", "markdown")),
-            commit_sha=str(raw_sha) if raw_sha else None,
-            chunk_type=str(meta.get("chunk_type", "repo_map") or "repo_map"),
-        )
+        return self._chunk_from_record(repo_id, content, meta)

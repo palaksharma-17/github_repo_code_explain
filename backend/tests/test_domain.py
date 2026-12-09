@@ -141,7 +141,7 @@ class TestCitationAndAnswer:
             question="What does it do?",
             answer="It prints hi.",
             citations=[citation],
-            model="claude-3-7-sonnet-20250219",
+            model="claude-sonnet-5-5",
         )
         assert ans.repo_id == "test/repo"
         assert len(ans.citations) == 1

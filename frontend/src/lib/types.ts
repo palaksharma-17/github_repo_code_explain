@@ -150,6 +150,7 @@ export interface RunStep {
   title: string;
   command: string;
   notes: string;
+  citation?: string;
 }
 
 export interface HowToRunInfo {
@@ -166,6 +167,13 @@ export interface KeyModule {
   description: string;
 }
 
+export interface NotableDependency {
+  name: string;
+  version: string;
+  purpose: string;
+  citation: string;
+}
+
 export interface RepoExplanationResponse {
   repo_id: string;
   summary: string;
@@ -174,6 +182,7 @@ export interface RepoExplanationResponse {
   folder_structure_summary: string;
   how_to_run: HowToRunInfo;
   key_modules: KeyModule[];
+  notable_dependencies?: NotableDependency[];
   suggested_questions: string[];
   citations: Citation[];
   model: string;

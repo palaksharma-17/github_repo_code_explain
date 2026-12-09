@@ -18,7 +18,7 @@ class ClaudeLLMService:
     def __init__(
         self,
         api_key: str,
-        model: str = "claude-3-7-sonnet-20250219",
+        model: str = "claude-sonnet-5-5",
         client: anthropic.AsyncAnthropic | None = None,
     ) -> None:
         if not api_key.strip():

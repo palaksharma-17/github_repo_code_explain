@@ -41,9 +41,11 @@ class TestSettingsDefaults:
             s = Settings(_env_file=None)  # type: ignore[call-arg]
         assert s.GITHUB_TOKEN == "ghp_test_token_abc123"
         assert s.ANTHROPIC_API_KEY == "sk-ant-test-key-xyz789"
-        assert s.CLAUDE_MODEL == "claude-3-7-sonnet-20250219"
+        assert s.CLAUDE_MODEL == "claude-sonnet-5-5"
         assert s.EMBEDDING_MODEL == "all-MiniLM-L6-v2"
         assert s.CHROMA_PATH == "./chroma_data"
+        assert s.RETRIEVAL_TOP_K == 6
+        assert s.CONTEXT_TOKEN_BUDGET == 4000
         assert s.MAX_REPO_FILES == 500
         assert s.MAX_FILE_BYTES == 200_000
         assert s.MAX_REPO_BYTES == 10_000_000
@@ -59,6 +61,8 @@ class TestSettingsOverrides:
             "CLAUDE_MODEL": "claude-opus-4-20250514",
             "EMBEDDING_MODEL": "custom-embed-model",
             "CHROMA_PATH": "/data/chroma",
+            "RETRIEVAL_TOP_K": "8",
+            "CONTEXT_TOKEN_BUDGET": "6000",
             "MAX_REPO_FILES": "100",
             "MAX_FILE_BYTES": "50000",
             "ALLOWED_ORIGINS": '["http://localhost:3000"]',
@@ -68,6 +72,8 @@ class TestSettingsOverrides:
         assert s.CLAUDE_MODEL == "claude-opus-4-20250514"
         assert s.EMBEDDING_MODEL == "custom-embed-model"
         assert s.CHROMA_PATH == "/data/chroma"
+        assert s.RETRIEVAL_TOP_K == 8
+        assert s.CONTEXT_TOKEN_BUDGET == 6000
         assert s.MAX_REPO_FILES == 100
         assert s.MAX_FILE_BYTES == 50000
         assert s.ALLOWED_ORIGINS == ["http://localhost:3000"]

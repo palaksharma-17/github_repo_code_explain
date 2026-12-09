@@ -79,3 +79,10 @@ class BaseVectorStore(ABC):
             Total number of matching chunks.
         """
         ...
+
+    def get_repo_chunks(self, repo_id: str) -> list[CodeChunk]:
+        """Return indexed chunks belonging to a repository for keyword/hybrid retrieval.
+
+        Subclasses may override this method to expose stored chunks for BM25 scoring.
+        """
+        return []

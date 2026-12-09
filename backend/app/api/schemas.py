@@ -71,11 +71,11 @@ class AskRequest(BaseModel):
         description="Technical question to ask about the codebase",
         examples=["How is error handling implemented in this codebase?"],
     )
-    top_k: int = Field(
-        default=5,
+    top_k: int | None = Field(
+        default=None,
         ge=1,
         le=20,
-        description="Number of relevant code chunks to retrieve for context",
+        description="Number of relevant code chunks to retrieve (defaults to RETRIEVAL_TOP_K)",
     )
     stream: bool = Field(
         default=False,
@@ -224,6 +224,16 @@ class RunStepSchema(BaseModel):
     title: str
     command: str = ""
     notes: str = ""
+    citation: str = ""
+
+
+class NotableDependencySchema(BaseModel):
+    """An important library or package declared in repository manifests."""
+
+    name: str
+    version: str = ""
+    purpose: str = ""
+    citation: str = ""
 
 
 class HowToRunSchema(BaseModel):
@@ -254,6 +264,7 @@ class RepoExplanationResponse(BaseModel):
     folder_structure_summary: str = ""
     how_to_run: HowToRunSchema
     key_modules: list[KeyModuleSchema] = Field(default_factory=list)
+    notable_dependencies: list[NotableDependencySchema] = Field(default_factory=list)
     suggested_questions: list[str] = Field(default_factory=list)
     citations: list[CitationSchema] = Field(default_factory=list)
     model: str

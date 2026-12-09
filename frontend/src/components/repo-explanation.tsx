@@ -10,6 +10,7 @@ import {
   FolderTree as FolderTreeIcon,
   Layers,
   Loader2,
+  Package,
   RefreshCw,
   Terminal,
 } from "lucide-react";
@@ -214,6 +215,7 @@ export function RepoExplanation({
             { href: "#section-folder-structure", label: "Folder Structure" },
             { href: "#section-how-to-run", label: "How to Run It" },
             { href: "#section-key-modules", label: "Key Modules" },
+            { href: "#section-dependencies", label: "Dependencies" },
           ].map((item) => (
             <a
               key={item.href}
@@ -511,51 +513,68 @@ export function RepoExplanation({
 
                 {explanation.how_to_run.steps.length > 0 ? (
                   <ol className="space-y-3 list-none">
-                    {explanation.how_to_run.steps.map((step, idx) => (
-                      <li
-                        key={`${step.title}-${idx}`}
-                        className="rounded-[var(--radius-sm)] border border-border bg-bg-primary p-3"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-semibold text-text-primary">
-                            {idx + 1}. {step.title}
-                          </span>
+                    {explanation.how_to_run.steps.map((step, idx) => {
+                      const stepCitation = step.citation
+                        ? parseCitationString(step.citation)
+                        : null;
+                      return (
+                        <li
+                          key={`${step.title}-${idx}`}
+                          className="rounded-[var(--radius-sm)] border border-border bg-bg-primary p-3"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-text-primary">
+                              {idx + 1}. {step.title}
+                            </span>
+                            {step.command && (
+                              <button
+                                type="button"
+                                onClick={() => handleCopyCommand(step.command)}
+                                className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] border border-border bg-bg-secondary px-2 py-1 text-[11px] text-text-secondary hover:bg-bg-tertiary hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                              >
+                                {copiedCommand === step.command ? (
+                                  <>
+                                    <Check
+                                      size={11}
+                                      className="text-success"
+                                      aria-hidden="true"
+                                    />
+                                    <span>Copied</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy size={11} aria-hidden="true" />
+                                    <span>Copy</span>
+                                  </>
+                                )}
+                              </button>
+                            )}
+                          </div>
                           {step.command && (
+                            <pre className="mt-2 overflow-x-auto rounded-[var(--radius-sm)] border border-border bg-bg-code p-2.5 font-mono text-[11px] text-text-primary">
+                              <code>{step.command}</code>
+                            </pre>
+                          )}
+                          {step.notes && (
+                            <p className="mt-1.5 text-text-secondary">
+                              {step.notes}
+                            </p>
+                          )}
+                          {stepCitation && (
                             <button
                               type="button"
-                              onClick={() => handleCopyCommand(step.command)}
-                              className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] border border-border bg-bg-secondary px-2 py-1 text-[11px] text-text-secondary hover:bg-bg-tertiary hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                              onClick={(e) =>
+                                onOpenCitation(stepCitation, e.currentTarget)
+                              }
+                              className="mt-2 inline-flex items-center gap-1 font-mono text-[11px] font-medium text-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-sm"
                             >
-                              {copiedCommand === step.command ? (
-                                <>
-                                  <Check
-                                    size={11}
-                                    className="text-success"
-                                    aria-hidden="true"
-                                  />
-                                  <span>Copied</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Copy size={11} aria-hidden="true" />
-                                  <span>Copy</span>
-                                </>
-                              )}
+                              <FileCode size={11} aria-hidden="true" />
+                              <span>{stepCitation.label}</span>
                             </button>
                           )}
-                        </div>
-                        {step.command && (
-                          <pre className="mt-2 overflow-x-auto rounded-[var(--radius-sm)] border border-border bg-bg-code p-2.5 font-mono text-[11px] text-text-primary">
-                            <code>{step.command}</code>
-                          </pre>
-                        )}
-                        {step.notes && (
-                          <p className="mt-1.5 text-text-secondary">
-                            {step.notes}
-                          </p>
-                        )}
-                      </li>
-                    ))}
+                        </li>
+                      );
+                    })}
                   </ol>
                 ) : (
                   <p className="text-text-secondary">
@@ -633,6 +652,70 @@ export function RepoExplanation({
                 <p className="mt-2 text-xs text-text-secondary">
                   Select any file in the Folder Structure below to inspect
                   source modules directly.
+                </p>
+              )}
+            </div>
+
+            {/* 7. Notable Dependencies */}
+            <div id="section-dependencies" className="scroll-mt-6">
+              <div className="flex items-center gap-2">
+                <Package
+                  size={15}
+                  className="text-accent"
+                  aria-hidden="true"
+                />
+                <h3 className="text-sm font-semibold text-text-primary">
+                  Notable Dependencies
+                </h3>
+              </div>
+
+              {explanation.notable_dependencies &&
+              explanation.notable_dependencies.length > 0 ? (
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  {explanation.notable_dependencies.map((dep, idx) => {
+                    const cited = dep.citation
+                      ? parseCitationString(dep.citation)
+                      : null;
+                    return (
+                      <div
+                        key={`${dep.name}-${idx}`}
+                        className="rounded-[var(--radius-md)] border border-border bg-bg-secondary p-3.5 text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono font-semibold text-text-primary">
+                            {dep.name}
+                          </span>
+                          {dep.version && (
+                            <span className="rounded-full border border-border bg-bg-primary px-2 py-0.5 font-mono text-[10px] font-medium text-text-secondary">
+                              {dep.version}
+                            </span>
+                          )}
+                        </div>
+                        {dep.purpose && (
+                          <p className="mt-1.5 text-text-secondary leading-relaxed">
+                            {dep.purpose}
+                          </p>
+                        )}
+                        {cited && (
+                          <button
+                            type="button"
+                            onClick={(e) =>
+                              onOpenCitation(cited, e.currentTarget)
+                            }
+                            className="mt-2 inline-flex items-center gap-1 font-mono text-[11px] font-medium text-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-sm"
+                          >
+                            <FileCode size={11} aria-hidden="true" />
+                            <span>{cited.label}</span>
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="mt-2 text-xs text-text-secondary">
+                  No package manifests or notable dependencies were detected in
+                  the indexed repository files.
                 </p>
               )}
             </div>

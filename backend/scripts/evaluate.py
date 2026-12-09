@@ -268,20 +268,19 @@ async def run_evaluation() -> None:
     vector_store.add_chunks(chunks, embeddings)
 
     # Mock Claude LLM for prompt generation during evaluation
-    mock_llm = ClaudeLLMService(api_key="mock_key_for_eval", model="claude-3-7-sonnet")
-    _query_service = QueryService(
+    mock_llm = ClaudeLLMService(api_key="mock_key_for_eval", model="claude-sonnet-5-5")
+    query_service = QueryService(
         vector_store=vector_store,
         embedding_model=embedder,
         llm_service=mock_llm,
         default_top_k=3,
     )
-    _ = _query_service
     print(
         f"[OK] Indexed {len(EVAL_REPO_FILES)} files into {len(chunks)} chunks "
         f"in {time.perf_counter() - start_setup:.2f}s"
     )
 
-    # 2. Run retrieval & citation evaluation across 15 questions
+    # 2. Run hybrid retrieval & citation evaluation across 15 questions
     print("\n[2/3] Evaluating 15 technical questions against retrieved code...")
     hits = 0
     total_citations = 0
@@ -292,12 +291,10 @@ async def run_evaluation() -> None:
     print("-" * 80)
 
     for idx, case in enumerate(EVALUATION_SET, 1):
-        # Embed question and retrieve top chunks
-        query_vec = embedder.embed_query(case.question)
-        retrieval_results = vector_store.search(
-            query_embedding=query_vec,
+        retrieval_results = query_service._retrieve_chunks(
             repo_id=EVAL_REPO_ID,
-            limit=3,
+            question=case.question,
+            top_k=3,
         )
 
         # Check retrieval hit: expected file and expected symbol in retrieved chunks

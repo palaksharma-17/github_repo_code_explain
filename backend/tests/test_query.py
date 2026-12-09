@@ -40,7 +40,7 @@ class TestClaudeLLMService:
 
         service = ClaudeLLMService(
             api_key="sk-ant-test",
-            model="claude-3-7-sonnet-20250219",
+            model="claude-sonnet-5-5",
             client=mock_client,
         )
 
@@ -52,7 +52,7 @@ class TestClaudeLLMService:
         assert answer == "This function initializes the database connection."
         mock_client.messages.create.assert_called_once()
         call_kwargs = mock_client.messages.create.call_args.kwargs
-        assert call_kwargs["model"] == "claude-3-7-sonnet-20250219"
+        assert call_kwargs["model"] == "claude-sonnet-5-5"
         assert call_kwargs["system"] == "You are an expert."
         assert call_kwargs["messages"] == [{"role": "user", "content": "What does init_db do?"}]
 
@@ -111,7 +111,7 @@ class TestQueryService:
     @pytest.fixture
     def mock_llm_service(self) -> ClaudeLLMService:
         service = MagicMock(spec=ClaudeLLMService)
-        service.model = "claude-3-7-sonnet-20250219"
+        service.model = "claude-sonnet-5-5"
         service.generate_answer = AsyncMock()
         return service
 

@@ -12,9 +12,11 @@ All configuration settings are managed via typed Pydantic settings (`app.core.co
 |---|---|---|---|---|
 | `GITHUB_TOKEN` | String | **Yes** | *None* | GitHub Personal Access Token (classic or fine-grained) used to authenticate against the GitHub REST API (Tree and Blob endpoints). Increases rate limits from 60 to 5,000 requests/hour. |
 | `ANTHROPIC_API_KEY` | String | **Yes** | *None* | Anthropic API key (format: `sk-ant-...`) used for Claude LLM inference and token-streaming responses. |
-| `CLAUDE_MODEL` | String | No | `claude-3-7-sonnet-20250219` | The Anthropic Claude model identifier used for RAG code synthesis. |
+| `CLAUDE_MODEL` | String | No | `claude-sonnet-5-5` | The Anthropic Claude model identifier used for RAG code synthesis. |
 | `EMBEDDING_MODEL` | String | No | `all-MiniLM-L6-v2` | Sentence-transformers model name or local feature embedder used to generate dense vector embeddings for code chunks. |
 | `CHROMA_PATH` | String | No | `./chroma_data` | Path on the local filesystem where ChromaDB stores its persistent vector collections and HNSW indices. |
+| `RETRIEVAL_TOP_K` | Integer | No | `6` | Default number of hybrid-retrieved chunks passed to Claude for Q&A context. |
+| `CONTEXT_TOKEN_BUDGET` | Integer | No | `4000` | Approximate token budget allocated for retrieved `<code_context>` chunks. |
 | `MAX_REPO_FILES` | Integer | No | `500` | Upper limit on the number of text files parsed and indexed per repository. Guards against DoS and memory exhaustion. |
 | `MAX_FILE_BYTES` | Integer | No | `200000` | Maximum file size in bytes (200 KB) indexed. Larger files are safely skipped during ingestion. |
 | `ALLOWED_ORIGINS` | List[String] | No | `["*"]` | Allowed CORS origins for browser clients. In production, configure to specific frontend domains (e.g., `["https://app.yourdomain.com"]`). |
@@ -40,7 +42,7 @@ docker run -d \
   -p 8000:8000 \
   -e GITHUB_TOKEN="ghp_yourActualTokenHere" \
   -e ANTHROPIC_API_KEY="sk-ant-yourKeyHere" \
-  -e CLAUDE_MODEL="claude-3-7-sonnet-20250219" \
+  -e CLAUDE_MODEL="claude-sonnet-5-5" \
   -e CHROMA_PATH="/app/chroma_data" \
   -v $(pwd)/chroma_data:/app/chroma_data \
   --restart unless-stopped \
@@ -63,7 +65,7 @@ services:
     environment:
       - GITHUB_TOKEN=${GITHUB_TOKEN}
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
-      - CLAUDE_MODEL=claude-3-7-sonnet-20250219
+      - CLAUDE_MODEL=claude-sonnet-5-5
       - EMBEDDING_MODEL=all-MiniLM-L6-v2
       - CHROMA_PATH=/app/chroma_data
       - MAX_REPO_FILES=500
