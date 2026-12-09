@@ -7,7 +7,9 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, 
 from fastapi.responses import StreamingResponse
 
 from app.api.dependencies import (
+    get_explain_service,
     get_indexing_service,
+    get_metadata_store,
     get_query_service,
     get_state_tracker,
     get_vector_store,
@@ -18,7 +20,14 @@ from app.api.schemas import (
     CitationSchema,
     CreateRepoRequest,
     CreateRepoResponse,
+    ExplainRequest,
     FileContentResponse,
+    FileTreeNodeSchema,
+    LanguageStatSchema,
+    RepoExplanationResponse,
+    RepoListItemSchema,
+    RepoListResponse,
+    RepoTreeResponse,
     StatusResponse,
 )
 from app.generation.claude_llm import LLMError
@@ -26,7 +35,13 @@ from app.ingestion.github_client import (
     parse_repo_url,
 )
 from app.ingestion.indexing_service import IndexingService
+from app.ingestion.repo_metadata import (
+    RepoMetadataStore,
+    build_folder_tree,
+    compute_language_stats,
+)
 from app.ingestion.state import IndexStateTracker, IndexStatus
+from app.retrieval.explain_service import RepoExplainService
 from app.retrieval.query_service import QueryService, RepositoryNotIndexedError
 from app.vectorstore.base import BaseVectorStore
 
@@ -43,6 +58,33 @@ def _parse_repo_id(raw_id: str) -> str:
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(err),
         ) from err
+
+
+def _ensure_repo_ready(
+    canonical_id: str,
+    state_tracker: IndexStateTracker,
+    vector_store: BaseVectorStore,
+    pending_message: str,
+) -> None:
+    """Verify repository is not actively indexing/failed and exists in vector store."""
+    record = state_tracker.get(canonical_id)
+    if record:
+        if record.status in (IndexStatus.PENDING, IndexStatus.INDEXING):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=pending_message,
+            )
+        if record.status == IndexStatus.FAILED:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Repository indexing failed: {record.error_message}",
+            )
+
+    if not vector_store.repo_exists(canonical_id):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Repository '{canonical_id}' has not been indexed yet. Please index it first.",
+        )
 
 
 def _validate_and_sanitize_path(raw_path: str) -> str:
@@ -122,6 +164,43 @@ async def _execute_indexing_job(
         state_tracker.mark_failed(repo_id=repo_id, error_message=str(err))
 
 
+@router.get(
+    "",
+    response_model=RepoListResponse,
+    status_code=status.HTTP_200_OK,
+    summary="List indexed repositories",
+)
+def list_repositories(
+    metadata_store: RepoMetadataStore = Depends(get_metadata_store),
+    vector_store: BaseVectorStore = Depends(get_vector_store),
+) -> RepoListResponse:
+    """Return all repositories stored in metadata and/or the vector store."""
+    items_by_id: dict[str, RepoListItemSchema] = {}
+    for entry in metadata_store.list_repos():
+        repo_id = str(entry["repo_id"])
+        if vector_store.repo_exists(repo_id):
+            chunk_count = vector_store.count_chunks(repo_id)
+            items_by_id[repo_id] = RepoListItemSchema(
+                repo_id=repo_id,
+                files_indexed=int(entry.get("files_indexed", 0)),
+                chunks_indexed=chunk_count or int(entry.get("chunks_indexed", 0)),
+                duration_seconds=float(entry.get("duration_seconds", 0.0)),
+                indexed_at=entry.get("indexed_at"),
+                has_explanation=bool(entry.get("has_explanation", False)),
+            )
+
+    list_fn = getattr(vector_store, "list_repos", None)
+    if callable(list_fn):
+        for repo_id in list_fn():
+            if repo_id not in items_by_id:
+                items_by_id[repo_id] = RepoListItemSchema(
+                    repo_id=repo_id,
+                    chunks_indexed=vector_store.count_chunks(repo_id),
+                )
+
+    return RepoListResponse(repos=list(items_by_id.values()))
+
+
 @router.post(
     "",
     response_model=CreateRepoResponse,
@@ -134,6 +213,7 @@ async def create_repository_index(
     indexing_service: IndexingService = Depends(get_indexing_service),
     state_tracker: IndexStateTracker = Depends(get_state_tracker),
     vector_store: BaseVectorStore = Depends(get_vector_store),
+    metadata_store: RepoMetadataStore = Depends(get_metadata_store),
 ) -> CreateRepoResponse:
     """Validate repository URL, initiate background indexing, and return tracking status."""
     try:
@@ -148,7 +228,9 @@ async def create_repository_index(
     # If already indexed and force not requested, return completed immediately
     if not request.force and vector_store.repo_exists(repo_id):
         chunk_count = vector_store.count_chunks(repo_id)
-        state_tracker.mark_completed(repo_id, files_indexed=0, chunks_indexed=chunk_count)
+        meta = metadata_store.get_repo_metadata(repo_id)
+        files_count = int(meta.get("files_indexed", 0)) if meta else 0
+        state_tracker.mark_completed(repo_id, files_indexed=files_count, chunks_indexed=chunk_count)
         return CreateRepoResponse(
             repo_id=repo_id,
             status=IndexStatus.COMPLETED,
@@ -185,6 +267,7 @@ def get_index_status(
     repo_id: str,
     state_tracker: IndexStateTracker = Depends(get_state_tracker),
     vector_store: BaseVectorStore = Depends(get_vector_store),
+    metadata_store: RepoMetadataStore = Depends(get_metadata_store),
 ) -> StatusResponse:
     """Return the IndexStatus and chunk statistics for a repository."""
     canonical_id = _parse_repo_id(repo_id)
@@ -200,19 +283,143 @@ def get_index_status(
             error=record.error_message,
         )
 
-    # Check if previously persisted in vector store
+    # Check if previously persisted in vector store and metadata store
     if vector_store.repo_exists(canonical_id):
         count = vector_store.count_chunks(canonical_id)
+        meta = metadata_store.get_repo_metadata(canonical_id)
+        files_indexed = int(meta.get("files_indexed", 0)) if meta else 0
+        duration = float(meta.get("duration_seconds", 0.0)) if meta else 0.0
         return StatusResponse(
             repo_id=canonical_id,
             status=IndexStatus.COMPLETED,
+            files_indexed=files_indexed,
             chunks_indexed=count,
+            duration_seconds=duration,
         )
 
     raise HTTPException(
         status_code=status.HTTP_404_NOT_FOUND,
         detail=f"Repository '{canonical_id}' has not been submitted or indexed.",
     )
+
+
+@router.get(
+    "/{repo_id:path}/tree",
+    response_model=RepoTreeResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get indexed repository folder structure and language stats",
+)
+def get_repository_tree(
+    repo_id: str,
+    indexing_service: IndexingService = Depends(get_indexing_service),
+    state_tracker: IndexStateTracker = Depends(get_state_tracker),
+    vector_store: BaseVectorStore = Depends(get_vector_store),
+) -> RepoTreeResponse:
+    """Return the nested folder tree and language breakdown of an indexed repository."""
+    canonical_id = _parse_repo_id(repo_id)
+    _ensure_repo_ready(
+        canonical_id,
+        state_tracker,
+        vector_store,
+        pending_message=(
+            f"Repository '{canonical_id}' is currently indexing. "
+            "Please wait until indexing finishes before inspecting its folder tree."
+        ),
+    )
+
+    manifest = indexing_service.get_repo_files_manifest(canonical_id)
+    tree_dict = build_folder_tree(manifest)
+    languages = [
+        LanguageStatSchema(language=item["language"], files=item["files"])
+        for item in compute_language_stats(manifest)
+    ]
+    return RepoTreeResponse(
+        repo_id=canonical_id,
+        total_files=len(manifest),
+        languages=languages,
+        tree=FileTreeNodeSchema.model_validate(tree_dict),
+    )
+
+
+@router.get(
+    "/{repo_id:path}/explain",
+    response_model=RepoExplanationResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get RAG-generated repository explanation",
+)
+async def get_repository_explanation(
+    repo_id: str,
+    force: bool = False,
+    explain_service: RepoExplainService = Depends(get_explain_service),
+    state_tracker: IndexStateTracker = Depends(get_state_tracker),
+    vector_store: BaseVectorStore = Depends(get_vector_store),
+) -> RepoExplanationResponse:
+    """Return a structured summary, tech stack, architecture, run guide, and key modules."""
+    canonical_id = _parse_repo_id(repo_id)
+    _ensure_repo_ready(
+        canonical_id,
+        state_tracker,
+        vector_store,
+        pending_message=(
+            f"Repository '{canonical_id}' is currently indexing. "
+            "Explanation will be generated once indexing completes."
+        ),
+    )
+
+    try:
+        result = await explain_service.explain_repository(canonical_id, force=force)
+        return RepoExplanationResponse.model_validate(result)
+    except RepositoryNotIndexedError as err:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(err),
+        ) from err
+    except LLMError as err:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(err),
+        ) from err
+
+
+@router.post(
+    "/{repo_id:path}/explain",
+    response_model=RepoExplanationResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Generate or regenerate RAG-grounded repository explanation",
+)
+async def generate_repository_explanation(
+    repo_id: str,
+    request: ExplainRequest | None = None,
+    explain_service: RepoExplainService = Depends(get_explain_service),
+    state_tracker: IndexStateTracker = Depends(get_state_tracker),
+    vector_store: BaseVectorStore = Depends(get_vector_store),
+) -> RepoExplanationResponse:
+    """Trigger generation or refresh of the repository explanation."""
+    canonical_id = _parse_repo_id(repo_id)
+    _ensure_repo_ready(
+        canonical_id,
+        state_tracker,
+        vector_store,
+        pending_message=(
+            f"Repository '{canonical_id}' is currently indexing. "
+            "Explanation will be available once indexing completes."
+        ),
+    )
+
+    force_refresh = request.force if request else False
+    try:
+        result = await explain_service.explain_repository(canonical_id, force=force_refresh)
+        return RepoExplanationResponse.model_validate(result)
+    except RepositoryNotIndexedError as err:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(err),
+        ) from err
+    except LLMError as err:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(err),
+        ) from err
 
 
 @router.get(
@@ -234,30 +441,15 @@ async def get_repository_file(
     """
     canonical_id = _parse_repo_id(repo_id)
     sanitized_path = _validate_and_sanitize_path(path)
-
-    # Check state tracker for active indexing or failures
-    record = state_tracker.get(canonical_id)
-    if record:
-        if record.status in (IndexStatus.PENDING, IndexStatus.INDEXING):
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=(
-                    f"Repository '{canonical_id}' is currently indexing. "
-                    "Please wait until indexing finishes before requesting file content."
-                ),
-            )
-        if record.status == IndexStatus.FAILED:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Repository indexing failed: {record.error_message}",
-            )
-
-    # Verify repository exists in vector store
-    if not vector_store.repo_exists(canonical_id):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Repository '{canonical_id}' has not been indexed yet. Please index it first.",
-        )
+    _ensure_repo_ready(
+        canonical_id,
+        state_tracker,
+        vector_store,
+        pending_message=(
+            f"Repository '{canonical_id}' is currently indexing. "
+            "Please wait until indexing finishes before requesting file content."
+        ),
+    )
 
     content = await indexing_service.get_file_content(canonical_id, sanitized_path)
     if content is None:
@@ -293,47 +485,52 @@ async def ask_question(
 ) -> AskResponse | StreamingResponse:
     """Answer technical questions using RAG with standard JSON or SSE streaming."""
     canonical_id = _parse_repo_id(repo_id)
+    _ensure_repo_ready(
+        canonical_id,
+        state_tracker,
+        vector_store,
+        pending_message=(
+            f"Repository '{canonical_id}' is currently indexing. "
+            "Please wait until indexing finishes before asking questions."
+        ),
+    )
 
-    # Check state tracker for active indexing or failures
-    record = state_tracker.get(canonical_id)
-    if record:
-        if record.status in (IndexStatus.PENDING, IndexStatus.INDEXING):
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=(
-                    f"Repository '{canonical_id}' is currently indexing. "
-                    "Please wait until indexing finishes before asking questions."
-                ),
-            )
-        if record.status == IndexStatus.FAILED:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Repository indexing failed: {record.error_message}",
-            )
-
-    # Verify repository exists in vector store
-    if not vector_store.repo_exists(canonical_id):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Repository '{canonical_id}' has not been indexed yet. Please index it first.",
-        )
+    history_payload = [{"role": msg.role, "content": msg.content} for msg in request.history]
 
     # Check if client requested streaming
     wants_stream = request.stream or (accept and "text/event-stream" in accept.lower())
 
     if wants_stream:
-        generator = query_service.stream_question(
-            repo_url_or_id=canonical_id,
-            question=request.question,
-            top_k=request.top_k,
+        generator = (
+            query_service.stream_question(
+                repo_url_or_id=canonical_id,
+                question=request.question,
+                top_k=request.top_k,
+                history=history_payload,
+            )
+            if history_payload
+            else query_service.stream_question(
+                repo_url_or_id=canonical_id,
+                question=request.question,
+                top_k=request.top_k,
+            )
         )
         return StreamingResponse(generator, media_type="text/event-stream")
 
     try:
-        response = await query_service.answer_question(
-            repo_url_or_id=canonical_id,
-            question=request.question,
-            top_k=request.top_k,
+        response = (
+            await query_service.answer_question(
+                repo_url_or_id=canonical_id,
+                question=request.question,
+                top_k=request.top_k,
+                history=history_payload,
+            )
+            if history_payload
+            else await query_service.answer_question(
+                repo_url_or_id=canonical_id,
+                question=request.question,
+                top_k=request.top_k,
+            )
         )
 
         citations_schema = [

@@ -18,11 +18,14 @@ class SentenceTransformerEmbedder(BaseEmbeddingModel):
         self._dimension: int | None = None
 
     def _get_model(self) -> Any:
-        """Lazy load SentenceTransformer model to optimize startup time."""
+        """Lazy load SentenceTransformer model, preferring local HuggingFace cache first."""
         if self._model is None:
             from sentence_transformers import SentenceTransformer
 
-            self._model = SentenceTransformer(self._model_name)
+            try:
+                self._model = SentenceTransformer(self._model_name, local_files_only=True)
+            except Exception:
+                self._model = SentenceTransformer(self._model_name)
         return self._model
 
     @property

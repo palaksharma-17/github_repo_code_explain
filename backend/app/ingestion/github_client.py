@@ -1,10 +1,13 @@
 """GitHub REST API client for fetching repository file trees and contents."""
 
+import asyncio
 import base64
+import posixpath
 import re
 
 import httpx
 
+from app.core.config import is_placeholder_secret
 from app.core.domain import RepoFile
 
 
@@ -83,6 +86,40 @@ IGNORED_DIRECTORIES: tuple[str, ...] = (
     "target/",
 )
 
+# Auto-generated lockfiles and minified bundles that bloat vector retrieval
+IGNORED_FILENAMES: set[str] = {
+    "package-lock.json",
+    "yarn.lock",
+    "pnpm-lock.yaml",
+    "poetry.lock",
+    "uv.lock",
+    "cargo.lock",
+    "composer.lock",
+    "gemfile.lock",
+}
+
+IGNORED_SUFFIXES: tuple[str, ...] = (".min.js", ".min.css", ".map")
+
+PRIORITY_FILENAMES: set[str] = {
+    "readme.md",
+    "readme.rst",
+    "readme.txt",
+    "readme",
+    "package.json",
+    "pyproject.toml",
+    "requirements.txt",
+    "setup.py",
+    "cargo.toml",
+    "go.mod",
+    "dockerfile",
+    "docker-compose.yml",
+    "docker-compose.yaml",
+    "compose.yml",
+    "compose.yaml",
+    "makefile",
+    ".env.example",
+}
+
 
 def parse_repo_url(url: str) -> tuple[str, str]:
     """Parse a GitHub repository URL into (owner, repo) with strict SSRF protection.
@@ -134,11 +171,34 @@ def is_text_file(path: str) -> bool:
         if normalized.startswith(ignored_dir) or f"/{ignored_dir}" in normalized:
             return False
 
+    basename = posixpath.basename(normalized)
+    if basename in IGNORED_FILENAMES or normalized.endswith(IGNORED_SUFFIXES):
+        return False
+
     for ext in BINARY_EXTENSIONS:
         if normalized.endswith(ext):
             return False
 
     return True
+
+
+def _tree_priority_key(item: dict[str, str | int]) -> tuple[int, int, str]:
+    """Rank repository files so README, manifests, and core source precede tests/docs."""
+    path = str(item.get("path", ""))
+    lower = path.lower()
+    basename = posixpath.basename(lower)
+    depth = path.count("/")
+
+    if basename in PRIORITY_FILENAMES:
+        tier = 0
+    elif any(seg in lower for seg in ("test/", "tests/", "__tests__/", "fixtures/", "docs/")):
+        tier = 3
+    elif lower.startswith(("src/", "app/", "lib/", "backend/", "frontend/", "cmd/", "pkg/")):
+        tier = 1
+    else:
+        tier = 2
+
+    return (tier, depth, lower)
 
 
 class GitHubClient:
@@ -157,70 +217,89 @@ class GitHubClient:
         self.max_files = max_files
         self.max_file_bytes = max_file_bytes
         self._client = client
+        self.default_branches: dict[str, str] = {}
 
     def _get_headers(self) -> dict[str, str]:
         headers = {
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28",
         }
-        if self.token:
-            headers["Authorization"] = f"Bearer {self.token}"
+        if self.token and not is_placeholder_secret(self.token):
+            headers["Authorization"] = f"Bearer {self.token.strip()}"
         return headers
 
-    async def get_default_branch(self, owner: str, repo: str) -> str:
+    async def get_default_branch(
+        self,
+        owner: str,
+        repo: str,
+        client: httpx.AsyncClient | None = None,
+    ) -> str:
         """Fetch the default branch name of a repository."""
         url = f"{self.BASE_URL}/repos/{owner}/{repo}"
-        client = self._client or httpx.AsyncClient(timeout=30.0)
-        close_client = self._client is None
+        active_client = client or self._client or httpx.AsyncClient(timeout=30.0)
+        close_client = client is None and self._client is None
 
         try:
-            response = await client.get(url, headers=self._get_headers())
+            response = await active_client.get(url, headers=self._get_headers())
             self._handle_response_status(response, owner, repo)
             data = response.json()
-            return data.get("default_branch", "main")
+            branch = str(data.get("default_branch", "main"))
+            self.default_branches[f"{owner}/{repo}"] = branch
+            return branch
         finally:
             if close_client:
-                await client.aclose()
+                await active_client.aclose()
 
     async def get_file_tree(
         self,
         owner: str,
         repo: str,
         branch: str,
+        client: httpx.AsyncClient | None = None,
     ) -> list[dict[str, str | int]]:
         """Fetch the recursive git tree for a given branch."""
         url = f"{self.BASE_URL}/repos/{owner}/{repo}/git/trees/{branch}?recursive=1"
-        client = self._client or httpx.AsyncClient(timeout=30.0)
-        close_client = self._client is None
+        active_client = client or self._client or httpx.AsyncClient(timeout=30.0)
+        close_client = client is None and self._client is None
 
         try:
-            response = await client.get(url, headers=self._get_headers())
+            response = await active_client.get(url, headers=self._get_headers())
             self._handle_response_status(response, owner, repo)
             data = response.json()
             tree = data.get("tree", [])
-            return [item for item in tree if item.get("type") == "blob"]
+            return [item for item in tree if isinstance(item, dict) and item.get("type") == "blob"]
         finally:
             if close_client:
-                await client.aclose()
+                await active_client.aclose()
 
-    async def get_blob_content(self, owner: str, repo: str, sha: str) -> str:
-        """Fetch and decode the base64 content of a Git blob."""
+    async def _get_blob_content_with_client(
+        self,
+        owner: str,
+        repo: str,
+        sha: str,
+        client: httpx.AsyncClient | None = None,
+    ) -> str:
+        """Fetch and decode base64 blob content, optionally reusing a shared client."""
         url = f"{self.BASE_URL}/repos/{owner}/{repo}/git/blobs/{sha}"
-        client = self._client or httpx.AsyncClient(timeout=30.0)
-        close_client = self._client is None
+        active_client = client or self._client or httpx.AsyncClient(timeout=30.0)
+        close_client = client is None and self._client is None
 
         try:
-            response = await client.get(url, headers=self._get_headers())
+            response = await active_client.get(url, headers=self._get_headers())
             self._handle_response_status(response, owner, repo)
             data = response.json()
-            raw_b64 = data.get("content", "")
+            raw_b64 = str(data.get("content", ""))
             raw_bytes = base64.b64decode(raw_b64)
             return raw_bytes.decode("utf-8")
         except UnicodeDecodeError:
             return ""  # Skip non-UTF-8 content cleanly
         finally:
             if close_client:
-                await client.aclose()
+                await active_client.aclose()
+
+    async def get_blob_content(self, owner: str, repo: str, sha: str) -> str:
+        """Fetch and decode the base64 content of a Git blob."""
+        return await self._get_blob_content_with_client(owner, repo, sha)
 
     async def get_file_content_by_path(
         self,
@@ -235,17 +314,17 @@ class GitHubClient:
         if branch:
             params["ref"] = branch
 
-        client = self._client or httpx.AsyncClient(timeout=30.0)
+        active_client = self._client or httpx.AsyncClient(timeout=30.0)
         close_client = self._client is None
 
         try:
-            response = await client.get(url, headers=self._get_headers(), params=params)
+            response = await active_client.get(url, headers=self._get_headers(), params=params)
             if response.status_code == 404:
                 return None
             self._handle_response_status(response, owner, repo)
             data = response.json()
             if isinstance(data, dict) and data.get("type") == "file":
-                raw_b64 = data.get("content", "")
+                raw_b64 = str(data.get("content", ""))
                 raw_bytes = base64.b64decode(raw_b64)
                 return raw_bytes.decode("utf-8", errors="replace")
             return None
@@ -253,44 +332,60 @@ class GitHubClient:
             return None
         finally:
             if close_client:
-                await client.aclose()
+                await active_client.aclose()
 
     async def fetch_repository(self, repo_url: str) -> list[RepoFile]:
-        """Fetch all text files within repository constraints."""
+        """Fetch prioritized text files concurrently within repository constraints."""
         owner, repo = parse_repo_url(repo_url)
-        default_branch = await self.get_default_branch(owner, repo)
-        raw_tree = await self.get_file_tree(owner, repo, default_branch)
+        shared_client = self._client or httpx.AsyncClient(timeout=30.0)
+        close_client = self._client is None
 
-        files: list[RepoFile] = []
-        for item in raw_tree:
-            if len(files) >= self.max_files:
-                break
+        try:
+            default_branch = await self.get_default_branch(owner, repo, client=shared_client)
+            raw_tree = await self.get_file_tree(owner, repo, default_branch, client=shared_client)
 
-            path = str(item.get("path", ""))
-            size = int(item.get("size", 0))
-            sha = str(item.get("sha", ""))
+            candidates: list[tuple[str, int, str]] = []
+            sorted_tree = sorted(raw_tree, key=_tree_priority_key)
+            for item in sorted_tree:
+                if len(candidates) >= self.max_files:
+                    break
+                path = str(item.get("path", ""))
+                size = int(item.get("size", 0))
+                sha = str(item.get("sha", ""))
+                if not path or not sha:
+                    continue
+                if not is_text_file(path):
+                    continue
+                if size > self.max_file_bytes:
+                    continue
+                candidates.append((path, size, sha))
 
-            if not path or not sha:
-                continue
-            if not is_text_file(path):
-                continue
-            if size > self.max_file_bytes:
-                continue
+            if not candidates:
+                return []
 
-            content = await self.get_blob_content(owner, repo, sha)
-            if not content.strip():
-                continue
+            semaphore = asyncio.Semaphore(10)
 
-            files.append(
-                RepoFile(
-                    path=path,
-                    content=content,
-                    size_bytes=size,
-                    sha=sha,
-                )
+            async def _fetch_one(path: str, size: int, sha: str) -> RepoFile | None:
+                async with semaphore:
+                    content = await self._get_blob_content_with_client(
+                        owner, repo, sha, client=shared_client
+                    )
+                    if not content.strip():
+                        return None
+                    return RepoFile(
+                        path=path,
+                        content=content,
+                        size_bytes=size,
+                        sha=sha,
+                    )
+
+            fetched = await asyncio.gather(
+                *[_fetch_one(path, size, sha) for path, size, sha in candidates]
             )
-
-        return files
+            return [item for item in fetched if item is not None]
+        finally:
+            if close_client:
+                await shared_client.aclose()
 
     def _handle_response_status(
         self,
@@ -301,9 +396,14 @@ class GitHubClient:
         """Convert HTTP status codes to domain-specific exceptions."""
         if response.status_code == 404:
             raise GitHubRepoNotFoundError(f"Repository '{owner}/{repo}' not found or is private.")
+        if response.status_code == 401:
+            raise GitHubAPIError(
+                "GitHub authentication failed (401). Please check your GITHUB_TOKEN configuration."
+            )
         if response.status_code == 403:
             msg = response.text.lower()
-            if "rate limit" in msg:
+            remaining = response.headers.get("x-ratelimit-remaining", "")
+            if "rate limit" in msg or remaining == "0":
                 raise GitHubRateLimitError(
                     "GitHub API rate limit exceeded. Please configure a valid GITHUB_TOKEN."
                 )

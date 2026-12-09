@@ -5,6 +5,23 @@ from functools import lru_cache
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+PLACEHOLDER_PREFIXES = (
+    "ghp_your_",
+    "sk-ant-your_",
+    "your_",
+)
+
+
+def is_placeholder_secret(value: str) -> bool:
+    """Return True if a credential value is empty or an unconfigured template placeholder."""
+    cleaned = value.strip()
+    if not cleaned:
+        return True
+    lowered = cleaned.lower()
+    return any(lowered.startswith(prefix) for prefix in PLACEHOLDER_PREFIXES) or (
+        "your_" in lowered and "_here" in lowered
+    )
+
 
 class Settings(BaseSettings):
     """Configuration loaded strictly from environment variables or .env file."""
@@ -52,8 +69,18 @@ class Settings(BaseSettings):
         description="Allowed CORS origins list",
     )
 
+    @property
+    def effective_github_token(self) -> str:
+        """Return usable GitHub token or empty string when unconfigured/placeholder."""
+        return "" if is_placeholder_secret(self.GITHUB_TOKEN) else self.GITHUB_TOKEN.strip()
+
+    @property
+    def has_anthropic_api_key(self) -> bool:
+        """Return True when ANTHROPIC_API_KEY appears configured beyond template values."""
+        return not is_placeholder_secret(self.ANTHROPIC_API_KEY)
+
 
 @lru_cache
 def get_settings() -> Settings:
     """Return a cached Settings instance."""
-    return Settings()
+    return Settings()  # type: ignore[call-arg]

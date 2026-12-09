@@ -377,12 +377,12 @@ class TestGetRepositoryFileEndpoint:
 
     def test_raw_null_byte_validation_direct(self) -> None:
         from fastapi import HTTPException
+
         from app.api.routes import _validate_and_sanitize_path
 
         with pytest.raises(HTTPException) as exc_info:
             _validate_and_sanitize_path("foo\x00bar.py")
         assert exc_info.value.status_code == 400
-
 
     def test_get_file_not_found(
         self,
@@ -421,5 +421,3 @@ class TestGetRepositoryFileEndpoint:
         assert response.status_code == 409
         data = response.json()
         assert data["error"]["code"] == "CONFLICT"
-
-

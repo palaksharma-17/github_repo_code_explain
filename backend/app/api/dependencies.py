@@ -12,7 +12,9 @@ from app.embeddings.sentence_transformer import SentenceTransformerEmbedder
 from app.generation.claude_llm import ClaudeLLMService
 from app.ingestion.github_client import GitHubClient
 from app.ingestion.indexing_service import IndexingService
+from app.ingestion.repo_metadata import RepoMetadataStore
 from app.ingestion.state import IndexStateTracker
+from app.retrieval.explain_service import RepoExplainService
 from app.retrieval.query_service import QueryService
 from app.vectorstore.base import BaseVectorStore
 from app.vectorstore.chroma import ChromaVectorStore
@@ -82,12 +84,20 @@ def get_llm_service(
     )
 
 
+def get_metadata_store(
+    settings: Settings = Depends(get_settings),
+) -> RepoMetadataStore:
+    """Provide the disk-backed repository metadata store."""
+    return RepoMetadataStore(base_dir=settings.CHROMA_PATH)
+
+
 def get_indexing_service(
     settings: Settings = Depends(get_settings),
     github_client: GitHubClient = Depends(get_github_client),
     chunker: CodeChunker = Depends(get_code_chunker),
     embedding_model: BaseEmbeddingModel = Depends(get_embedding_model),
     vector_store: BaseVectorStore = Depends(get_vector_store),
+    metadata_store: RepoMetadataStore = Depends(get_metadata_store),
 ) -> IndexingService:
     """Provide the repository indexing orchestrator service."""
     import os
@@ -99,6 +109,7 @@ def get_indexing_service(
         embedding_model=embedding_model,
         vector_store=vector_store,
         file_storage_dir=file_storage_dir,
+        metadata_store=metadata_store,
     )
 
 
@@ -112,4 +123,21 @@ def get_query_service(
         vector_store=vector_store,
         embedding_model=embedding_model,
         llm_service=llm_service,
+    )
+
+
+def get_explain_service(
+    vector_store: BaseVectorStore = Depends(get_vector_store),
+    embedding_model: BaseEmbeddingModel = Depends(get_embedding_model),
+    llm_service: ClaudeLLMService = Depends(get_llm_service),
+    indexing_service: IndexingService = Depends(get_indexing_service),
+    metadata_store: RepoMetadataStore = Depends(get_metadata_store),
+) -> RepoExplainService:
+    """Provide the repository explanation generator service."""
+    return RepoExplainService(
+        vector_store=vector_store,
+        embedding_model=embedding_model,
+        llm_service=llm_service,
+        indexing_service=indexing_service,
+        metadata_store=metadata_store,
     )

@@ -1,6 +1,7 @@
 """Tests for IndexingService pipeline orchestrating ingestion, chunking, and storage."""
 
 import uuid
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
 import chromadb
@@ -50,6 +51,7 @@ def ephemeral_store() -> ChromaVectorStore:
 def indexing_service(
     mock_github_client: GitHubClient,
     ephemeral_store: ChromaVectorStore,
+    tmp_path: Path,
 ) -> IndexingService:
     chunker = CodeChunker(chunk_size_lines=20, chunk_overlap_lines=5)
     embedder = MockEmbedder()
@@ -58,6 +60,7 @@ def indexing_service(
         chunker=chunker,
         embedding_model=embedder,
         vector_store=ephemeral_store,
+        file_storage_dir=tmp_path / "files",
     )
 
 

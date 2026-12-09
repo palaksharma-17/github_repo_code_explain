@@ -1,10 +1,13 @@
 """ChromaDB implementation of BaseVectorStore for local vector persistence."""
 
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import chromadb
 from chromadb.api import ClientAPI
 from chromadb.api.models.Collection import Collection
+from chromadb.api.types import IncludeEnum
+from chromadb.config import Settings as ChromaSettings
 
 from app.core.domain import CodeChunk, RetrievalResult
 from app.vectorstore.base import BaseVectorStore
@@ -19,12 +22,13 @@ class ChromaVectorStore(BaseVectorStore):
         collection_name: str = "github_code_chunks",
         client: ClientAPI | None = None,
     ) -> None:
+        chroma_settings = ChromaSettings(anonymized_telemetry=False)
         if client is not None:
             self._client = client
         elif persist_dir is not None:
-            self._client = chromadb.PersistentClient(path=persist_dir)
+            self._client = chromadb.PersistentClient(path=persist_dir, settings=chroma_settings)
         else:
-            self._client = chromadb.EphemeralClient()
+            self._client = chromadb.EphemeralClient(settings=chroma_settings)
 
         self._collection_name = collection_name
         self._collection: Collection = self._client.get_or_create_collection(
@@ -58,7 +62,7 @@ class ChromaVectorStore(BaseVectorStore):
 
             ids = [chunk.chunk_id for chunk in batch_chunks]
             documents = [chunk.content for chunk in batch_chunks]
-            metadatas = [
+            metadatas: list[Mapping[str, str | int | float | bool]] = [
                 {
                     "repo_id": chunk.repo_id,
                     "file_path": chunk.file_path,
@@ -68,11 +72,12 @@ class ChromaVectorStore(BaseVectorStore):
                 }
                 for chunk in batch_chunks
             ]
+            embeddings_payload: list[Sequence[float] | Sequence[int]] = list(batch_embeddings)
 
             self._collection.upsert(
                 ids=ids,
                 documents=documents,
-                embeddings=batch_embeddings,
+                embeddings=embeddings_payload,
                 metadatas=metadatas,
             )
 
@@ -89,20 +94,25 @@ class ChromaVectorStore(BaseVectorStore):
             where_clause = {"$and": [{"repo_id": repo_id}, filters]}
 
         # If collection is empty, return empty list
-        if self._collection.count() == 0:
+        total_count = self._collection.count()
+        if total_count == 0 or limit <= 0:
             return []
 
+        query_payload: list[Sequence[float] | Sequence[int]] = [query_embedding]
         results = self._collection.query(
-            query_embeddings=[query_embedding],
-            n_results=limit,
+            query_embeddings=query_payload,
+            n_results=min(limit, total_count),
             where=where_clause,
-            include=["documents", "metadatas", "distances"],
+            include=[IncludeEnum.documents, IncludeEnum.metadatas, IncludeEnum.distances],
         )
 
-        ids_list = results.get("ids", [[]])[0]
-        docs_list = results.get("documents", [[]])[0]
-        metas_list = results.get("metadatas", [[]])[0]
-        distances_list = results.get("distances", [[]])[0]
+        ids_list = results["ids"][0] if results.get("ids") else []
+        docs_raw = results.get("documents")
+        docs_list = docs_raw[0] if docs_raw else []
+        metas_raw = results.get("metadatas")
+        metas_list = metas_raw[0] if metas_raw else []
+        distances_raw = results.get("distances")
+        distances_list = distances_raw[0] if distances_raw else []
 
         retrieval_results: list[RetrievalResult] = []
         for i, _ in enumerate(ids_list):
@@ -140,3 +150,14 @@ class ChromaVectorStore(BaseVectorStore):
             res = self._collection.get(where={"repo_id": repo_id})
             return len(res.get("ids", []))
         return self._collection.count()
+
+    def list_repos(self) -> list[str]:
+        """Return sorted distinct repository identifiers stored in ChromaDB."""
+        if self._collection.count() == 0:
+            return []
+        res = self._collection.get(include=[IncludeEnum.metadatas])
+        metas = res.get("metadatas") or []
+        repos = {
+            str(meta["repo_id"]) for meta in metas if isinstance(meta, dict) and meta.get("repo_id")
+        }
+        return sorted(repos)

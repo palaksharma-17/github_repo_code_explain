@@ -1,8 +1,21 @@
 """Pydantic schemas for API request and response serialization."""
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 from app.ingestion.state import IndexStatus
+
+
+class ChatMessageSchema(BaseModel):
+    """A single prior message in a multi-turn repository Q&A session."""
+
+    role: Literal["user", "assistant"] = Field(description="Message author role")
+    content: str = Field(
+        min_length=1,
+        max_length=12000,
+        description="Message text content",
+    )
 
 
 class CreateRepoRequest(BaseModel):
@@ -56,6 +69,11 @@ class AskRequest(BaseModel):
         default=False,
         description="When True, response is streamed via Server-Sent Events (SSE)",
     )
+    history: list[ChatMessageSchema] = Field(
+        default_factory=list,
+        max_length=20,
+        description="Optional prior chat messages for follow-up questions",
+    )
 
 
 class CitationSchema(BaseModel):
@@ -87,3 +105,127 @@ class FileContentResponse(BaseModel):
     path: str = Field(description="Relative path of the source file")
     content: str = Field(description="Full text content of the file")
     total_lines: int = Field(description="Total number of lines in the file")
+
+
+class RepoListItemSchema(BaseModel):
+    """Summary metadata for a single indexed repository."""
+
+    repo_id: str
+    files_indexed: int = 0
+    chunks_indexed: int = 0
+    duration_seconds: float = 0.0
+    indexed_at: str | None = None
+    has_explanation: bool = False
+
+
+class RepoListResponse(BaseModel):
+    """List of indexed repositories stored on the server."""
+
+    repos: list[RepoListItemSchema]
+
+
+class LanguageStatSchema(BaseModel):
+    """File count grouped by detected language."""
+
+    language: str
+    files: int
+
+
+class FileTreeNodeSchema(BaseModel):
+    """Recursive directory or file node in a repository folder tree."""
+
+    name: str
+    path: str
+    type: Literal["dir", "file"]
+    language: str | None = None
+    lines: int | None = None
+    size_bytes: int | None = None
+    children: list["FileTreeNodeSchema"] = Field(default_factory=list)
+
+
+FileTreeNodeSchema.model_rebuild()
+
+
+class RepoTreeResponse(BaseModel):
+    """Folder structure and language statistics for an indexed repository."""
+
+    repo_id: str
+    total_files: int
+    languages: list[LanguageStatSchema]
+    tree: FileTreeNodeSchema
+
+
+class ExplainRequest(BaseModel):
+    """Payload for triggering or refreshing a repository explanation."""
+
+    force: bool = Field(
+        default=False,
+        description="When True, bypass cached explanation and regenerate via Claude",
+    )
+
+
+class TechStackItemSchema(BaseModel):
+    """A technology, framework, or library identified in the repository."""
+
+    name: str
+    category: str = "General"
+    details: str = ""
+    citation: str = ""
+
+
+class ArchitectureComponentSchema(BaseModel):
+    """A major architectural module or subsystem."""
+
+    name: str
+    responsibility: str = ""
+    files: list[str] = Field(default_factory=list)
+
+
+class ArchitectureSchema(BaseModel):
+    """High-level architectural description and component breakdown."""
+
+    overview: str = ""
+    components: list[ArchitectureComponentSchema] = Field(default_factory=list)
+    data_flow: str = ""
+
+
+class RunStepSchema(BaseModel):
+    """An individual step for running or testing the repository locally."""
+
+    title: str
+    command: str = ""
+    notes: str = ""
+
+
+class HowToRunSchema(BaseModel):
+    """Setup instructions and execution steps grounded in repository files."""
+
+    prerequisites: list[str] = Field(default_factory=list)
+    env_vars: list[str] = Field(default_factory=list)
+    steps: list[RunStepSchema] = Field(default_factory=list)
+
+
+class KeyModuleSchema(BaseModel):
+    """Highlighted source file/module with line range for quick inspection."""
+
+    file_path: str
+    start_line: int = 1
+    end_line: int = 1
+    title: str
+    description: str = ""
+
+
+class RepoExplanationResponse(BaseModel):
+    """Comprehensive RAG-grounded explanation of an indexed repository."""
+
+    repo_id: str
+    summary: str
+    tech_stack: list[TechStackItemSchema] = Field(default_factory=list)
+    architecture: ArchitectureSchema
+    folder_structure_summary: str = ""
+    how_to_run: HowToRunSchema
+    key_modules: list[KeyModuleSchema] = Field(default_factory=list)
+    suggested_questions: list[str] = Field(default_factory=list)
+    citations: list[CitationSchema] = Field(default_factory=list)
+    model: str
+    cached: bool = False

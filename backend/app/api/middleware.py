@@ -3,12 +3,12 @@
 import logging
 import re
 import time
-from collections.abc import Callable
 
 from fastapi import FastAPI, HTTPException, Request, Response, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
+from starlette.types import ASGIApp
 
 logger = logging.getLogger("api.access")
 
@@ -40,11 +40,11 @@ def create_error_response(
 class RequestSizeLimitMiddleware(BaseHTTPMiddleware):
     """Enforce maximum body size on incoming requests."""
 
-    def __init__(self, app: FastAPI, max_bytes: int = 1_048_576) -> None:  # 1 MB default
+    def __init__(self, app: ASGIApp, max_bytes: int = 1_048_576) -> None:  # 1 MB default
         super().__init__(app)
         self.max_bytes = max_bytes
 
-    async def dispatch(self, request: Request, call_next: Callable) -> Response:
+    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         content_length = request.headers.get("content-length")
         if content_length:
             try:
@@ -101,11 +101,11 @@ class InMemoryRateLimiter:
 class RateLimitMiddleware(BaseHTTPMiddleware):
     """Enforce per-IP request frequency caps."""
 
-    def __init__(self, app: FastAPI, limiter: InMemoryRateLimiter) -> None:
+    def __init__(self, app: ASGIApp, limiter: InMemoryRateLimiter) -> None:
         super().__init__(app)
         self.limiter = limiter
 
-    async def dispatch(self, request: Request, call_next: Callable) -> Response:
+    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         # Health check probe is always permitted
         if request.url.path == "/health":
             return await call_next(request)
@@ -139,7 +139,7 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
         """Redact potential tokens or API keys appearing in query parameters."""
         return re.sub(r"(token|key|secret)=[^&]+", r"\1=[REDACTED]", path, flags=re.IGNORECASE)
 
-    async def dispatch(self, request: Request, call_next: Callable) -> Response:
+    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         start_time = time.perf_counter()
         client_ip = request.client.host if request.client else "unknown"
         safe_path = self._sanitize_path(str(request.url.path))
@@ -176,7 +176,7 @@ def register_error_handlers(app: FastAPI) -> None:
             status_code=exc.status_code,
             code=code,
             message=str(exc.detail),
-            headers=exc.headers,
+            headers=dict(exc.headers) if exc.headers else None,
         )
 
     @app.exception_handler(RequestValidationError)

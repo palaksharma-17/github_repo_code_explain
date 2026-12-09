@@ -1,11 +1,12 @@
 """Semantic code retrieval and RAG query service with standard and streaming support."""
 
+import asyncio
 import json
 from collections.abc import AsyncGenerator
 
 from app.core.domain import AnswerResponse, Citation, RetrievalResult
 from app.embeddings.base import BaseEmbeddingModel
-from app.generation.claude_llm import ClaudeLLMService
+from app.generation.claude_llm import ClaudeLLMService, LLMError
 from app.ingestion.github_client import parse_repo_url
 from app.vectorstore.base import BaseVectorStore
 
@@ -77,6 +78,23 @@ class QueryService:
             "file paths and line ranges."
         )
 
+    def _build_retrieval_query(
+        self,
+        question: str,
+        history: list[dict[str, str]] | None = None,
+    ) -> str:
+        """Enrich short follow-up queries with the previous user topic for better RAG recall."""
+        if not history or len(question.split()) >= 8:
+            return question
+        prior_users = [
+            msg.get("content", "").strip()
+            for msg in history
+            if msg.get("role") == "user" and msg.get("content", "").strip()
+        ]
+        if not prior_users:
+            return question
+        return f"{prior_users[-1]}\n{question}"
+
     def _retrieve_chunks(
         self,
         repo_id: str,
@@ -97,6 +115,15 @@ class QueryService:
             limit=limit,
         )
 
+    async def _retrieve_chunks_async(
+        self,
+        repo_id: str,
+        question: str,
+        top_k: int | None = None,
+    ) -> list[RetrievalResult]:
+        """Run embedding and vector similarity search off the event loop."""
+        return await asyncio.to_thread(self._retrieve_chunks, repo_id, question, top_k)
+
     def _to_citations(self, results: list[RetrievalResult]) -> list[Citation]:
         """Convert retrieval results into domain Citation objects."""
         return [
@@ -114,13 +141,15 @@ class QueryService:
         repo_url_or_id: str,
         question: str,
         top_k: int | None = None,
+        history: list[dict[str, str]] | None = None,
     ) -> AnswerResponse:
         """Answer a question about an indexed repository using RAG."""
         if not question.strip():
             raise ValueError("Question cannot be empty")
 
         repo_id = self.normalize_repo_id(repo_url_or_id)
-        results = self._retrieve_chunks(repo_id, question, top_k)
+        retrieval_query = self._build_retrieval_query(question, history)
+        results = await self._retrieve_chunks_async(repo_id, retrieval_query, top_k)
 
         if not results:
             return AnswerResponse(
@@ -135,10 +164,17 @@ class QueryService:
             )
 
         prompt = self._build_context_prompt(question, results)
-        answer_text = await self.llm_service.generate_answer(
-            prompt=prompt,
-            system_prompt=SYSTEM_PROMPT,
-        )
+        if history:
+            answer_text = await self.llm_service.generate_answer(
+                prompt=prompt,
+                system_prompt=SYSTEM_PROMPT,
+                history=history,
+            )
+        else:
+            answer_text = await self.llm_service.generate_answer(
+                prompt=prompt,
+                system_prompt=SYSTEM_PROMPT,
+            )
 
         return AnswerResponse(
             repo_id=repo_id,
@@ -153,13 +189,15 @@ class QueryService:
         repo_url_or_id: str,
         question: str,
         top_k: int | None = None,
+        history: list[dict[str, str]] | None = None,
     ) -> AsyncGenerator[str, None]:
         """Stream technical answer via Server-Sent Events (SSE)."""
         if not question.strip():
             raise ValueError("Question cannot be empty")
 
         repo_id = self.normalize_repo_id(repo_url_or_id)
-        results = self._retrieve_chunks(repo_id, question, top_k)
+        retrieval_query = self._build_retrieval_query(question, history)
+        results = await self._retrieve_chunks_async(repo_id, retrieval_query, top_k)
 
         # 1. Emit citations event first
         citations = self._to_citations(results)
@@ -183,14 +221,30 @@ class QueryService:
             yield "event: done\ndata: [DONE]\n\n"
             return
 
-        # 2. Stream tokens from Claude
+        # 2. Stream tokens from Claude with structured SSE error reporting
         prompt = self._build_context_prompt(question, results)
-        async for token in self.llm_service.stream_answer(
-            prompt=prompt,
-            system_prompt=SYSTEM_PROMPT,
-        ):
-            token_payload = json.dumps({"text": token})
-            yield f"event: token\ndata: {token_payload}\n\n"
+        try:
+            stream_iter = (
+                self.llm_service.stream_answer(
+                    prompt=prompt,
+                    system_prompt=SYSTEM_PROMPT,
+                    history=history,
+                )
+                if history
+                else self.llm_service.stream_answer(
+                    prompt=prompt,
+                    system_prompt=SYSTEM_PROMPT,
+                )
+            )
+            async for token in stream_iter:
+                token_payload = json.dumps({"text": token})
+                yield f"event: token\ndata: {token_payload}\n\n"
+        except LLMError as err:
+            yield f"event: error\ndata: {json.dumps({'message': str(err)})}\n\n"
+            return
+        except Exception as err:
+            yield f"event: error\ndata: {json.dumps({'message': f'Streaming failed: {err}'})}\n\n"
+            return
 
         # 3. Emit completion event
         yield "event: done\ndata: [DONE]\n\n"
