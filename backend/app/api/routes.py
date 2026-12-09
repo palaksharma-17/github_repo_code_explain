@@ -668,6 +668,7 @@ async def ask_question(
                 end_line=c.end_line,
                 label=c.label,
                 snippet=c.snippet,
+                commit_sha=c.commit_sha,
             )
             for c in response.citations
         ]

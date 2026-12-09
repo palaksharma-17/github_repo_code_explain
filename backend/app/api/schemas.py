@@ -96,6 +96,10 @@ class CitationSchema(BaseModel):
     end_line: int = Field(description="1-indexed ending line number of the snippet")
     label: str = Field(description="Standard citation format: 'file_path#Lstart-Lend'")
     snippet: str = Field(description="Exact source code lines included in the citation")
+    commit_sha: str | None = Field(
+        default=None,
+        description="Indexed commit SHA linking this citation directly on GitHub",
+    )
 
 
 class AskResponse(BaseModel):

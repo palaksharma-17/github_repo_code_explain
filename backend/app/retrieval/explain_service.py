@@ -13,6 +13,7 @@ from app.ingestion.github_client import parse_repo_url
 from app.ingestion.indexing_service import IndexingService
 from app.ingestion.repo_metadata import RepoMetadataStore, compute_language_stats
 from app.retrieval.hybrid import estimate_tokens
+from app.retrieval.prompt_hygiene import sanitize_untrusted_repo_text, sanitize_xml_attr
 from app.retrieval.query_service import RepositoryNotIndexedError
 from app.vectorstore.base import BaseVectorStore
 
@@ -249,7 +250,8 @@ class RepoExplainService:
             f"{item['language']} ({item['files']})" for item in lang_stats[:10]
         )
         tree_lines = [
-            f"- {item['path']} ({item.get('language', 'text')}, {item.get('lines', 0)} lines)"
+            f"- {sanitize_untrusted_repo_text(str(item['path']))} "
+            f"({item.get('language', 'text')}, {item.get('lines', 0)} lines)"
             for item in manifest[:120]
         ]
         if len(manifest) > 120:
@@ -258,10 +260,13 @@ class RepoExplainService:
         chunk_blocks: list[str] = []
         used_tokens = 0
         for i, c in enumerate(chunks, 1):
+            safe_path = sanitize_xml_attr(c.file_path)
+            safe_lang = sanitize_xml_attr(c.language)
+            safe_content = sanitize_untrusted_repo_text(c.content)
             block = (
-                f'<code_chunk index="{i}" file="{c.file_path}" '
-                f'lines="{c.start_line}-{c.end_line}" language="{c.language}">\n'
-                f"{c.content}\n</code_chunk>"
+                f'<code_chunk index="{i}" file="{safe_path}" '
+                f'lines="{c.start_line}-{c.end_line}" language="{safe_lang}">\n'
+                f"{safe_content}\n</code_chunk>"
             )
             block_tokens = estimate_tokens(block)
             if chunk_blocks and used_tokens + block_tokens > self.context_token_budget:
@@ -270,8 +275,11 @@ class RepoExplainService:
             used_tokens += block_tokens
 
         repo_map = self.metadata_store.get_repo_map(repo_id)
+        safe_map_json = (
+            sanitize_untrusted_repo_text(json.dumps(repo_map, indent=2)) if repo_map else ""
+        )
         map_block = (
-            f"<repository_map>\n{json.dumps(repo_map, indent=2)}\n</repository_map>\n\n"
+            f'<repository_map trust_level="untrusted-data">\n{safe_map_json}\n</repository_map>\n\n'
             if repo_map
             else ""
         )
@@ -283,7 +291,7 @@ class RepoExplainService:
             + "\n".join(tree_lines)
             + "\n</repository_tree>\n\n"
             + map_block
-            + "<code_context>\n"
+            + '<code_context trust_level="untrusted-data">\n'
             + "\n\n".join(chunk_blocks)
             + "\n</code_context>\n\n"
             "Return ONLY a JSON object matching this exact schema:\n"
@@ -296,6 +304,7 @@ class RepoExplainService:
         parsed: dict[str, Any],
         chunks: list[CodeChunk],
         valid_paths: set[str],
+        commit_sha: str | None = None,
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         """Validate key_modules line bounds and assemble verified Citation objects."""
         raw_modules = parsed.get("key_modules")
@@ -357,6 +366,7 @@ class RepoExplainService:
                         "end_line": end_line,
                         "label": label,
                         "snippet": "\n".join(snippet_lines) or f"// {file_path}",
+                        "commit_sha": commit_sha,
                     }
                 )
 
@@ -373,6 +383,7 @@ class RepoExplainService:
                     "end_line": c.end_line,
                     "label": c.citation_label,
                     "snippet": c.content,
+                    "commit_sha": c.commit_sha or commit_sha,
                 }
             )
 
@@ -414,7 +425,13 @@ class RepoExplainService:
         parsed = _extract_json_object(raw_json)
 
         valid_paths = set(file_paths)
-        key_modules, citations = await self._build_citations(repo_id, parsed, chunks, valid_paths)
+        meta = self.metadata_store.get_repo_metadata(repo_id)
+        commit_sha = (
+            str(meta["commit_sha"]) if meta and isinstance(meta.get("commit_sha"), str) else None
+        )
+        key_modules, citations = await self._build_citations(
+            repo_id, parsed, chunks, valid_paths, commit_sha=commit_sha
+        )
 
         arch_raw = parsed.get("architecture")
         arch_dict = arch_raw if isinstance(arch_raw, dict) else {}

@@ -2,12 +2,15 @@
 
 import { useRef, useState } from "react";
 import { Check, Copy, ExternalLink, FileCode, PanelRightOpen } from "lucide-react";
+import { buildGitHubBlobUrl } from "@/lib/github-url";
 import type { Citation } from "@/lib/types";
 
 interface CitationCardProps {
   citation: Citation;
   owner: string;
   repo: string;
+  commitSha?: string | null;
+  branch?: string | null;
   onOpenViewer?: (citation: Citation, triggerElement: HTMLElement) => void;
 }
 
@@ -15,14 +18,22 @@ export function CitationCard({
   citation,
   owner,
   repo,
+  commitSha,
+  branch,
   onOpenViewer,
 }: CitationCardProps) {
   const [copied, setCopied] = useState(false);
   const triggerButtonRef = useRef<HTMLButtonElement>(null);
 
-  const githubUrl = `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(
-    repo
-  )}/blob/HEAD/${citation.file_path}#L${citation.start_line}-L${citation.end_line}`;
+  const githubUrl = buildGitHubBlobUrl(
+    owner,
+    repo,
+    citation,
+    commitSha || branch,
+  );
+  const resolvedCitation: Citation = citation.commit_sha
+    ? citation
+    : { ...citation, commit_sha: commitSha ?? null };
 
   async function handleCopy(e: React.MouseEvent) {
     e.stopPropagation();
@@ -37,7 +48,7 @@ export function CitationCard({
 
   function handleTriggerClick(e: React.MouseEvent<HTMLButtonElement>) {
     if (onOpenViewer) {
-      onOpenViewer(citation, e.currentTarget);
+      onOpenViewer(resolvedCitation, e.currentTarget);
     }
   }
 
@@ -128,7 +139,7 @@ export function CitationCard({
         className="mt-2 cursor-pointer overflow-x-auto"
         onClick={() => {
           if (triggerButtonRef.current && onOpenViewer) {
-            onOpenViewer(citation, triggerButtonRef.current);
+            onOpenViewer(resolvedCitation, triggerButtonRef.current);
           }
         }}
         title="Click to inspect this file in the side panel"

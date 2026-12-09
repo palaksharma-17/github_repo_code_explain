@@ -13,12 +13,15 @@ import {
 } from "lucide-react";
 import { getRepoFile } from "@/lib/api";
 import { categorizeError } from "@/lib/error-utils";
+import { buildGitHubBlobUrl } from "@/lib/github-url";
 import type { Citation } from "@/lib/types";
 
 interface CitationPanelProps {
   citation: Citation | null;
   owner: string;
   repo: string;
+  commitSha?: string | null;
+  branch?: string | null;
   isOpen: boolean;
   onClose: () => void;
   triggerRef?: React.RefObject<HTMLElement | null>;
@@ -28,6 +31,8 @@ interface CitationPanelBodyProps {
   citation: Citation;
   owner: string;
   repo: string;
+  commitSha?: string | null;
+  branch?: string | null;
   onClose: () => void;
   triggerRef?: React.RefObject<HTMLElement | null>;
 }
@@ -36,6 +41,8 @@ function CitationPanelBody({
   citation,
   owner,
   repo,
+  commitSha,
+  branch,
   onClose,
   triggerRef,
 }: CitationPanelBodyProps) {
@@ -115,9 +122,13 @@ function CitationPanelBody({
     }
   }, [loading, content]);
 
-  const githubUrl = `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(
+  const effectiveSha = citation.commit_sha?.trim() || commitSha?.trim() || null;
+  const githubUrl = buildGitHubBlobUrl(
+    owner,
     repo,
-  )}/blob/HEAD/${citation.file_path}#L${citation.start_line}-L${citation.end_line}`;
+    citation,
+    effectiveSha || branch,
+  );
 
   const lines = content !== null ? content.split("\n") : [];
   const isSingleLine = citation.start_line === citation.end_line;
@@ -180,6 +191,7 @@ function CitationPanelBody({
             >
               Cited {lineLabel.toLowerCase()}
               {content !== null && ` • ${lines.length} total lines`}
+              {effectiveSha && ` • Commit ${effectiveSha.slice(0, 7)}`}
             </p>
           </div>
 
@@ -388,6 +400,8 @@ export function CitationPanel({
   citation,
   owner,
   repo,
+  commitSha,
+  branch,
   isOpen,
   onClose,
   triggerRef,
@@ -400,6 +414,8 @@ export function CitationPanel({
       citation={citation}
       owner={owner}
       repo={repo}
+      commitSha={commitSha}
+      branch={branch}
       onClose={onClose}
       triggerRef={triggerRef}
     />

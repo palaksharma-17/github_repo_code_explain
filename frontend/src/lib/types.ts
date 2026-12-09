@@ -73,6 +73,7 @@ export interface Citation {
   end_line: number;
   label: string;
   snippet: string;
+  commit_sha?: string | null;
 }
 
 export interface AskResponse {

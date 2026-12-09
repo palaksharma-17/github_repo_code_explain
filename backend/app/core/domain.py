@@ -86,6 +86,7 @@ class Citation:
     start_line: int
     end_line: int
     snippet: str
+    commit_sha: str | None = None
 
     @property
     def label(self) -> str:

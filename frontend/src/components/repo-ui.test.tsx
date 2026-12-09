@@ -6,6 +6,7 @@ import { MarkdownAnswer } from "@/components/markdown-answer";
 import { QASection } from "@/components/qa-section";
 import { RepoExplanation } from "@/components/repo-explanation";
 import { RepoStatusPanel } from "@/components/repo-status-panel";
+import { buildGitHubBlobUrl } from "@/lib/github-url";
 import type { Citation, FileTreeNode } from "@/lib/types";
 
 vi.mock("next/navigation", () => ({
@@ -409,6 +410,59 @@ describe("QASection multi-turn chat", () => {
     // Clear chat resets conversation
     fireEvent.click(screen.getByRole("button", { name: /Clear Chat/i }));
     expect(screen.queryByText("Follow-up explanation.")).toBeNull();
+  });
+
+  it("links citation cards to GitHub at the indexed commit SHA", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      makeSseResponse("Checked in [src/auth.py#L10-L25].", [
+        {
+          file_path: "src/auth.py",
+          start_line: 10,
+          end_line: 25,
+          label: "src/auth.py#L10-L25",
+          snippet: "def verify(): pass",
+          commit_sha: "9fceb02abcdef123",
+        },
+      ]),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <QASection
+        owner="acme"
+        repo="web"
+        commitSha="9fceb02abcdef123"
+        branch="main"
+        onOpenCitation={vi.fn()}
+      />,
+    );
+
+    const input = screen.getByLabelText(/Ask a question/i);
+    fireEvent.change(input, { target: { value: "Where is verify?" } });
+    fireEvent.click(screen.getByRole("button", { name: /Ask Question/i }));
+
+    await waitFor(() => {
+      const ghLink = screen.getByRole("link", {
+        name: /Open src\/auth\.py:L10-L25 on GitHub/i,
+      });
+      expect(ghLink.getAttribute("href")).toBe(
+        "https://github.com/acme/web/blob/9fceb02abcdef123/src/auth.py#L10-L25",
+      );
+    });
+
+    expect(
+      buildGitHubBlobUrl(
+        "acme",
+        "web",
+        {
+          file_path: "src/single.py",
+          start_line: 7,
+          end_line: 7,
+          commit_sha: "abc1234",
+        },
+        "main",
+      ),
+    ).toBe("https://github.com/acme/web/blob/abc1234/src/single.py#L7");
   });
 });
 

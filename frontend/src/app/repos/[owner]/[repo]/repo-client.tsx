@@ -36,10 +36,13 @@ export function RepoClient({ owner, repo }: RepoClientProps) {
   const handleOpenCitation = useCallback(
     (citation: Citation, triggerEl: HTMLElement) => {
       citationTriggerRef.current = triggerEl;
-      setActiveCitation(citation);
+      const enriched: Citation = citation.commit_sha
+        ? citation
+        : { ...citation, commit_sha: statusData?.commit_sha ?? null };
+      setActiveCitation(enriched);
       setIsPanelOpen(true);
     },
-    [],
+    [statusData?.commit_sha],
   );
 
   const handleCloseCitation = useCallback(() => {
@@ -264,6 +267,8 @@ export function RepoClient({ owner, repo }: RepoClientProps) {
                   key={repoId}
                   owner={owner}
                   repo={repo}
+                  commitSha={statusData.commit_sha}
+                  branch={statusData.branch}
                   suggestedQuestions={suggestedQuestions}
                   onOpenCitation={handleOpenCitation}
                 />
@@ -313,6 +318,8 @@ export function RepoClient({ owner, repo }: RepoClientProps) {
         citation={activeCitation}
         owner={owner}
         repo={repo}
+        commitSha={statusData?.commit_sha}
+        branch={statusData?.branch}
         isOpen={isPanelOpen}
         onClose={handleCloseCitation}
         triggerRef={citationTriggerRef}

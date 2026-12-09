@@ -21,6 +21,8 @@ import { MarkdownAnswer } from "@/components/markdown-answer";
 interface QASectionProps {
   owner: string;
   repo: string;
+  commitSha?: string | null;
+  branch?: string | null;
   suggestedQuestions?: string[];
   onOpenCitation: (citation: Citation, triggerEl: HTMLElement) => void;
 }
@@ -43,6 +45,8 @@ const DEFAULT_SUGGESTIONS: string[] = [
 export function QASection({
   owner,
   repo,
+  commitSha,
+  branch,
   suggestedQuestions,
   onOpenCitation,
 }: QASectionProps) {
@@ -352,7 +356,14 @@ export function QASection({
                       <MarkdownAnswer
                         content={turn.content}
                         citations={turn.citations}
-                        onOpenCitation={onOpenCitation}
+                        onOpenCitation={(cit, el) =>
+                          onOpenCitation(
+                            cit.commit_sha
+                              ? cit
+                              : { ...cit, commit_sha: commitSha ?? null },
+                            el,
+                          )
+                        }
                       />
                       {turn.isStreaming && (
                         <span className="mt-1 inline-block h-3 w-1.5 bg-accent animate-pulse align-middle" />
@@ -413,6 +424,8 @@ export function QASection({
                           citation={c}
                           owner={owner}
                           repo={repo}
+                          commitSha={commitSha}
+                          branch={branch}
                           onOpenViewer={onOpenCitation}
                         />
                       ))}
