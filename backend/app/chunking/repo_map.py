@@ -192,6 +192,11 @@ def build_repo_map(
         "file_tree": file_tree_paths[:200],
     }
 
+    from app.chunking.diagrams import build_code_diagrams, build_reading_guide
+
+    map_dict["diagrams"] = build_code_diagrams(repo_id, files, repo_map=map_dict)
+    map_dict["start_reading"] = build_reading_guide(files, repo_map=map_dict)
+
     # Format as concise Markdown map document for embedding & RAG context
     md_lines: list[str] = [
         f"# Repository Map: {repo_id}",

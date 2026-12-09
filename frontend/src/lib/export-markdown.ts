@@ -196,6 +196,38 @@ export function explanationToMarkdown(
     lines.push("");
   }
 
+  if (explanation.start_reading && explanation.start_reading.length > 0) {
+    lines.push("## Where to Start Reading", "");
+    for (const s of explanation.start_reading) {
+      const label = `${s.file_path}#L${s.start_line}-L${s.end_line}`;
+      const link = formatInlineCitation(owner, repo, label, sha, branch);
+      lines.push(`${s.step}. **${s.category}** (${link}) — ${s.reason}`);
+    }
+    lines.push("");
+  }
+
+  if (explanation.diagrams?.architecture_mermaid) {
+    lines.push(
+      "## Architecture Diagram",
+      "",
+      "```mermaid",
+      explanation.diagrams.architecture_mermaid,
+      "```",
+      "",
+    );
+  }
+
+  if (explanation.diagrams?.dependency_mermaid) {
+    lines.push(
+      "## Dependency Diagram",
+      "",
+      "```mermaid",
+      explanation.diagrams.dependency_mermaid,
+      "```",
+      "",
+    );
+  }
+
   return lines.join("\n").trim() + "\n";
 }
 

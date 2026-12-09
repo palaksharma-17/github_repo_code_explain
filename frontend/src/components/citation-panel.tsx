@@ -9,6 +9,7 @@ import {
   FileCode,
   Loader2,
   RefreshCw,
+  Sparkles,
   X,
 } from "lucide-react";
 import { getRepoFile } from "@/lib/api";
@@ -24,6 +25,7 @@ interface CitationPanelProps {
   branch?: string | null;
   isOpen: boolean;
   onClose: () => void;
+  onExplainFile?: (filePath: string, triggerEl: HTMLElement) => void;
   triggerRef?: React.RefObject<HTMLElement | null>;
 }
 
@@ -34,6 +36,7 @@ interface CitationPanelBodyProps {
   commitSha?: string | null;
   branch?: string | null;
   onClose: () => void;
+  onExplainFile?: (filePath: string, triggerEl: HTMLElement) => void;
   triggerRef?: React.RefObject<HTMLElement | null>;
 }
 
@@ -44,6 +47,7 @@ function CitationPanelBody({
   commitSha,
   branch,
   onClose,
+  onExplainFile,
   triggerRef,
 }: CitationPanelBodyProps) {
   const [content, setContent] = useState<string | null>(null);
@@ -196,6 +200,18 @@ function CitationPanelBody({
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
+            {onExplainFile && (
+              <button
+                type="button"
+                onClick={(e) =>
+                  onExplainFile(citation.file_path, e.currentTarget)
+                }
+                className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] border border-border bg-bg-secondary px-2.5 py-1.5 text-xs font-medium text-accent-fg transition-colors duration-150 hover:border-accent-fg hover:bg-bg-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              >
+                <Sparkles size={13} aria-hidden="true" />
+                <span>Explain</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={handleCopyCode}
@@ -404,6 +420,7 @@ export function CitationPanel({
   branch,
   isOpen,
   onClose,
+  onExplainFile,
   triggerRef,
 }: CitationPanelProps) {
   if (!isOpen || !citation) return null;
@@ -417,6 +434,7 @@ export function CitationPanel({
       commitSha={commitSha}
       branch={branch}
       onClose={onClose}
+      onExplainFile={onExplainFile}
       triggerRef={triggerRef}
     />
   );

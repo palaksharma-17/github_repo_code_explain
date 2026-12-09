@@ -1,0 +1,43 @@
+# Fly.io configuration for GitHub Repo Explainer Backend (FastAPI + ChromaDB)
+# Create volume before first deploy: `fly volumes create chroma_data --size 10 --region iad`
+
+app = "github-code-explainer-api"
+primary_region = "iad"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  HOST = "0.0.0.0"
+  PORT = "8000"
+  CHROMA_PATH = "/app/chroma_data"
+  HF_HOME = "/app/chroma_data/hf_cache"
+  CLAUDE_MODEL = "claude-sonnet-5-5"
+  EMBEDDING_MODEL = "all-MiniLM-L6-v2"
+  RETRIEVAL_TOP_K = "6"
+  CONTEXT_TOKEN_BUDGET = "4000"
+  MAX_REPO_FILES = "500"
+  MAX_FILE_BYTES = "200000"
+  MAX_REPO_BYTES = "10000000"
+
+[[mounts]]
+  source = "chroma_data"
+  destination = "/app/chroma_data"
+
+[http_service]
+  internal_port = 8000
+  force_https = true
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "20s"
+    method = "GET"
+    path = "/health"
+
+[[vm]]
+  size = "shared-cpu-2x"
+  memory = "2048mb"

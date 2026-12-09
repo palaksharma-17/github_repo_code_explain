@@ -12,6 +12,7 @@ import type {
   CreateRepoRequest,
   CreateRepoResponse,
   DeleteResponse,
+  ExplainItemResponse,
   FileContentResponse,
   RepoExplanationResponse,
   RepoListResponse,
@@ -124,6 +125,20 @@ export async function getRepoExplanation(
   }
   return request<RepoExplanationResponse>(
     `/repos/${encodeURIComponent(repoId)}/explain`,
+  );
+}
+
+export async function explainRepoItem(
+  repoId: string,
+  path: string,
+  targetType: "file" | "dir" = "file",
+): Promise<ExplainItemResponse> {
+  return request<ExplainItemResponse>(
+    `/repos/${encodeURIComponent(repoId)}/explain-item`,
+    {
+      method: "POST",
+      body: JSON.stringify({ path, target_type: targetType }),
+    },
   );
 }
 

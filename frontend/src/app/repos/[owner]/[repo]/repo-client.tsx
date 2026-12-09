@@ -40,6 +40,14 @@ const CitationPanel = dynamic(
   { ssr: false },
 );
 
+const ItemExplainDrawer = dynamic(
+  () =>
+    import("@/components/item-explain-drawer").then(
+      (mod) => mod.ItemExplainDrawer,
+    ),
+  { ssr: false },
+);
+
 interface RepoClientProps {
   owner: string;
   repo: string;
@@ -59,7 +67,28 @@ export function RepoClient({ owner, repo }: RepoClientProps) {
   const [isPanelOpen, setIsPanelOpen] = useState(false);
   const citationTriggerRef = useRef<HTMLElement | null>(null);
 
+  // On-click single file / folder explainer drawer
+  const [explainTarget, setExplainTarget] = useState<{
+    path: string;
+    type: "file" | "dir";
+  } | null>(null);
+  const [isExplainOpen, setIsExplainOpen] = useState(false);
+  const explainTriggerRef = useRef<HTMLElement | null>(null);
+
   const repoId = `${owner}/${repo}`;
+
+  const handleExplainItem = useCallback(
+    (path: string, type: "file" | "dir", triggerEl: HTMLElement) => {
+      explainTriggerRef.current = triggerEl;
+      setExplainTarget({ path, type });
+      setIsExplainOpen(true);
+    },
+    [],
+  );
+
+  const handleCloseExplain = useCallback(() => {
+    setIsExplainOpen(false);
+  }, []);
 
   const handleOpenCitation = useCallback(
     (citation: Citation, triggerEl: HTMLElement) => {
@@ -330,6 +359,7 @@ export function RepoClient({ owner, repo }: RepoClientProps) {
                   repo={repo}
                   statusData={statusData}
                   onOpenCitation={handleOpenCitation}
+                  onExplainItem={handleExplainItem}
                   onSuggestedQuestions={setSuggestedQuestions}
                 />
               </ErrorBoundary>
@@ -394,7 +424,21 @@ export function RepoClient({ owner, repo }: RepoClientProps) {
         branch={statusData?.branch}
         isOpen={isPanelOpen}
         onClose={handleCloseCitation}
+        onExplainFile={(filePath, triggerEl) =>
+          handleExplainItem(filePath, "file", triggerEl)
+        }
         triggerRef={citationTriggerRef}
+      />
+
+      {/* Single File / Folder On-Click Explainer Drawer */}
+      <ItemExplainDrawer
+        repoId={repoId}
+        target={explainTarget}
+        commitSha={statusData?.commit_sha}
+        isOpen={isExplainOpen}
+        onClose={handleCloseExplain}
+        onOpenCitation={handleOpenCitation}
+        triggerRef={explainTriggerRef}
       />
     </div>
   );

@@ -1,36 +1,58 @@
 # ==============================================================================
-# GitHub Code Repo Explainer - Production Dockerfile
+# GitHub Code Repo Explainer - Multi-Stage Production Dockerfile
 # ==============================================================================
 
-FROM python:3.12-slim AS base
+FROM python:3.12-slim AS builder
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PIP_NO_CACHE_DIR=1
+
+# Install compilers only in builder stage to compile C/C++ Python extensions
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /build
+
+RUN python -m venv /opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
+
+COPY pyproject.toml .
+RUN pip install --upgrade pip setuptools wheel && \
+    pip install .
+
+# ==============================================================================
+# Slim Non-Root Runtime Stage
+# ==============================================================================
+FROM python:3.12-slim AS runtime
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PYTHONPATH=/app \
-    PORT=8000
+    PATH="/opt/venv/bin:$PATH" \
+    HOST=0.0.0.0 \
+    PORT=8000 \
+    CHROMA_PATH=/app/chroma_data \
+    HF_HOME=/app/.cache/huggingface
 
-# Install system dependencies required for building C extensions and healthcheck
+# Minimal runtime tools for HTTPS CA certs and container healthchecks
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential \
+    ca-certificates \
     curl \
     && rm -rf /var/lib/apt/lists/*
 
 # Create non-root application user and group
 RUN groupadd -g 10001 appuser && \
-    useradd -u 10001 -g appuser -m -s /bin/bash appuser
+    useradd -u 10001 -g appuser -m -s /usr/sbin/nologin appuser
 
 WORKDIR /app
 
-# Copy dependency definition and install Python dependencies
-COPY pyproject.toml .
-RUN pip install --no-cache-dir --upgrade pip setuptools wheel && \
-    pip install --no-cache-dir .
+COPY --from=builder /opt/venv /opt/venv
+COPY --chown=appuser:appuser app/ app/
+COPY --chown=appuser:appuser scripts/ scripts/
 
-# Copy application source code and scripts
-COPY app/ app/
-COPY scripts/ scripts/
-
-# Create data and model cache directories and give ownership to appuser
+# Create persistent storage directories owned by non-root user
 RUN mkdir -p /app/chroma_data /app/.cache/huggingface && \
     chown -R appuser:appuser /app
 
@@ -38,7 +60,7 @@ USER appuser
 
 EXPOSE 8000
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD curl -f http://localhost:8000/health || exit 1
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+    CMD curl -fsS "http://127.0.0.1:${PORT:-8000}/health" || exit 1
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["sh", "-c", "uvicorn app.main:app --host ${HOST:-0.0.0.0} --port ${PORT:-8000}"]

@@ -8,6 +8,7 @@ import {
   Folder,
   FolderOpen,
   Search,
+  Sparkles,
 } from "lucide-react";
 import type { Citation, FileTreeNode, LanguageStat } from "@/lib/types";
 
@@ -16,6 +17,11 @@ interface FolderTreeProps {
   totalFiles: number;
   languages: LanguageStat[];
   onOpenFile: (citation: Citation, triggerEl: HTMLElement) => void;
+  onExplainItem?: (
+    path: string,
+    targetType: "file" | "dir",
+    triggerEl: HTMLElement,
+  ) => void;
 }
 
 function filterTreeNode(
@@ -40,6 +46,11 @@ interface TreeBranchProps {
   forceExpand: boolean;
   onToggleDir: (path: string) => void;
   onOpenFile: (citation: Citation, triggerEl: HTMLElement) => void;
+  onExplainItem?: (
+    path: string,
+    targetType: "file" | "dir",
+    triggerEl: HTMLElement,
+  ) => void;
 }
 
 function TreeBranch({
@@ -49,12 +60,13 @@ function TreeBranch({
   forceExpand,
   onToggleDir,
   onOpenFile,
+  onExplainItem,
 }: TreeBranchProps) {
   if (node.type === "file") {
     const lineCount = node.lines && node.lines > 0 ? node.lines : 1;
     const endLine = Math.min(30, lineCount);
     return (
-      <li>
+      <li className="flex items-center gap-1">
         <button
           type="button"
           onClick={(e) =>
@@ -73,7 +85,7 @@ function TreeBranch({
             )
           }
           style={{ paddingLeft: `${depth * 16 + 8}px` }}
-          className="flex w-full items-center justify-between gap-2 rounded-[var(--radius-sm)] py-1.5 pr-2 text-left font-mono text-xs text-text-primary transition-colors hover:bg-bg-tertiary hover:text-accent-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          className="flex flex-1 min-w-0 items-center justify-between gap-2 rounded-[var(--radius-sm)] py-1.5 pr-2 text-left font-mono text-xs text-text-primary transition-colors hover:bg-bg-tertiary hover:text-accent-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
           <span className="flex min-w-0 items-center gap-1.5">
             <FileCode
@@ -87,6 +99,18 @@ function TreeBranch({
             {node.lines ? `${node.lines}L` : ""}
           </span>
         </button>
+        {onExplainItem && (
+          <button
+            type="button"
+            onClick={(e) => onExplainItem(node.path, "file", e.currentTarget)}
+            aria-label={`Explain file ${node.path}`}
+            title={`Explain ${node.path}`}
+            className="shrink-0 inline-flex items-center gap-1 rounded-[var(--radius-sm)] border border-border bg-bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-text-secondary hover:border-accent-fg hover:text-accent-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          >
+            <Sparkles size={10} aria-hidden="true" />
+            <span>Explain</span>
+          </button>
+        )}
       </li>
     );
   }
@@ -95,26 +119,40 @@ function TreeBranch({
 
   return (
     <li>
-      <button
-        type="button"
-        onClick={() => onToggleDir(node.path)}
-        aria-expanded={isOpen}
-        style={{ paddingLeft: `${depth * 16 + 8}px` }}
-        className="flex w-full items-center gap-1.5 rounded-[var(--radius-sm)] py-1.5 pr-2 text-left font-mono text-xs font-medium text-text-primary transition-colors hover:bg-bg-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-      >
-        {isOpen ? (
-          <>
-            <ChevronDown size={13} className="shrink-0 text-text-secondary" aria-hidden="true" />
-            <FolderOpen size={14} className="shrink-0 text-accent" aria-hidden="true" />
-          </>
-        ) : (
-          <>
-            <ChevronRight size={13} className="shrink-0 text-text-secondary" aria-hidden="true" />
-            <Folder size={14} className="shrink-0 text-text-secondary" aria-hidden="true" />
-          </>
+      <div className="flex items-center gap-1">
+        <button
+          type="button"
+          onClick={() => onToggleDir(node.path)}
+          aria-expanded={isOpen}
+          style={{ paddingLeft: `${depth * 16 + 8}px` }}
+          className="flex flex-1 min-w-0 items-center gap-1.5 rounded-[var(--radius-sm)] py-1.5 pr-2 text-left font-mono text-xs font-medium text-text-primary transition-colors hover:bg-bg-tertiary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        >
+          {isOpen ? (
+            <>
+              <ChevronDown size={13} className="shrink-0 text-text-secondary" aria-hidden="true" />
+              <FolderOpen size={14} className="shrink-0 text-accent" aria-hidden="true" />
+            </>
+          ) : (
+            <>
+              <ChevronRight size={13} className="shrink-0 text-text-secondary" aria-hidden="true" />
+              <Folder size={14} className="shrink-0 text-text-secondary" aria-hidden="true" />
+            </>
+          )}
+          <span className="truncate">{node.name}</span>
+        </button>
+        {onExplainItem && node.path && (
+          <button
+            type="button"
+            onClick={(e) => onExplainItem(node.path, "dir", e.currentTarget)}
+            aria-label={`Explain folder ${node.path}`}
+            title={`Explain folder ${node.path}`}
+            className="shrink-0 inline-flex items-center gap-1 rounded-[var(--radius-sm)] border border-border bg-bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-text-secondary hover:border-accent-fg hover:text-accent-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          >
+            <Sparkles size={10} aria-hidden="true" />
+            <span>Explain</span>
+          </button>
         )}
-        <span className="truncate">{node.name}</span>
-      </button>
+      </div>
 
       {isOpen && node.children.length > 0 && (
         <ul className="list-none">
@@ -127,6 +165,7 @@ function TreeBranch({
               forceExpand={forceExpand}
               onToggleDir={onToggleDir}
               onOpenFile={onOpenFile}
+              onExplainItem={onExplainItem}
             />
           ))}
         </ul>
@@ -140,6 +179,7 @@ export function FolderTree({
   totalFiles,
   languages,
   onOpenFile,
+  onExplainItem,
 }: FolderTreeProps) {
   const [filterText, setFilterText] = useState("");
   const [expandedDirs, setExpandedDirs] = useState<Set<string>>(() => {
@@ -222,6 +262,7 @@ export function FolderTree({
                 forceExpand={normalizedFilter.length > 0}
                 onToggleDir={toggleDir}
                 onOpenFile={onOpenFile}
+                onExplainItem={onExplainItem}
               />
             ))}
           </ul>

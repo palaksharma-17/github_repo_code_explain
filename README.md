@@ -27,6 +27,10 @@ docker compose up --build
 - Frontend: `http://localhost:3000`
 - Backend API: `http://localhost:8000` (Swagger UI at `http://localhost:8000/docs`, health check at `http://localhost:8000/health`)
 
+## Production Deployment Prep
+
+See [DEPLOYMENT.md](DEPLOYMENT.md) for non-root multi-stage container builds (`backend/Dockerfile`, `frontend/Dockerfile`) and ready-to-review configurations for **Vercel** (`frontend/vercel.json`), **Render** (`render.yaml`), **Fly.io** (`backend/fly.toml`), and **VM/VPS** reverse proxies.
+
 ## Running Locally (Without Docker)
 
 ### Backend

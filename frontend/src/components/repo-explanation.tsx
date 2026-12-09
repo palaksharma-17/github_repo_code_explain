@@ -5,10 +5,12 @@ import {
   AlertCircle,
   Boxes,
   Check,
+  Compass,
   Copy,
   Download,
   FileCode,
   FolderTree as FolderTreeIcon,
+  GitBranch,
   Layers,
   Loader2,
   Package,
@@ -26,12 +28,18 @@ import type {
 } from "@/lib/types";
 import { FolderTree } from "@/components/folder-tree";
 import { MarkdownAnswer } from "@/components/markdown-answer";
+import { MermaidDiagram } from "@/components/mermaid-diagram";
 
 interface RepoExplanationProps {
   owner: string;
   repo: string;
   statusData?: StatusResponse | null;
   onOpenCitation: (citation: Citation, triggerEl: HTMLElement) => void;
+  onExplainItem?: (
+    path: string,
+    targetType: "file" | "dir",
+    triggerEl: HTMLElement,
+  ) => void;
   onSuggestedQuestions?: (questions: string[]) => void;
 }
 
@@ -72,6 +80,7 @@ export function RepoExplanation({
   repo,
   statusData,
   onOpenCitation,
+  onExplainItem,
   onSuggestedQuestions,
 }: RepoExplanationProps) {
   const repoId = `${owner}/${repo}`;
@@ -299,6 +308,8 @@ export function RepoExplanation({
             { href: "#section-how-to-run", label: "How to Run It" },
             { href: "#section-key-modules", label: "Key Modules" },
             { href: "#section-dependencies", label: "Dependencies" },
+            { href: "#section-diagrams", label: "Diagrams" },
+            { href: "#section-start-reading", label: "Start Reading" },
           ].map((item) => (
             <a
               key={item.href}
@@ -811,6 +822,102 @@ export function RepoExplanation({
                 </p>
               )}
             </div>
+
+            {/* 8. Architecture & Dependency Diagrams (Mermaid) */}
+            {(explanation.diagrams?.architecture_mermaid ||
+              explanation.diagrams?.dependency_mermaid) && (
+              <div id="section-diagrams" className="scroll-mt-6">
+                <div className="flex items-center gap-2">
+                  <GitBranch
+                    size={15}
+                    className="text-accent-fg"
+                    aria-hidden="true"
+                  />
+                  <h3 className="text-sm font-semibold text-text-primary">
+                    Architecture &amp; Dependency Diagrams
+                  </h3>
+                </div>
+                <div className="mt-3 space-y-4">
+                  {explanation.diagrams.architecture_mermaid && (
+                    <MermaidDiagram
+                      title="Module Architecture Diagram"
+                      code={explanation.diagrams.architecture_mermaid}
+                    />
+                  )}
+                  {explanation.diagrams.dependency_mermaid && (
+                    <MermaidDiagram
+                      title="Package &amp; Module Dependency Diagram"
+                      code={explanation.diagrams.dependency_mermaid}
+                    />
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* 9. Where to Start Reading Onboarding Guide */}
+            {explanation.start_reading &&
+              explanation.start_reading.length > 0 && (
+                <div id="section-start-reading" className="scroll-mt-6">
+                  <div className="flex items-center gap-2">
+                    <Compass
+                      size={15}
+                      className="text-accent-fg"
+                      aria-hidden="true"
+                    />
+                    <h3 className="text-sm font-semibold text-text-primary">
+                      Where to Start Reading
+                    </h3>
+                  </div>
+                  <ol className="mt-3 space-y-2.5 list-none">
+                    {explanation.start_reading.map((item) => {
+                      const label = `${item.file_path}#L${item.start_line}-L${item.end_line}`;
+                      return (
+                        <li
+                          key={`${item.step}-${item.file_path}`}
+                          className="flex flex-col gap-2 rounded-[var(--radius-md)] border border-border bg-bg-secondary p-3.5 text-xs sm:flex-row sm:items-center sm:justify-between"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-accent text-[11px] font-semibold text-accent-text">
+                                {item.step}
+                              </span>
+                              <span className="rounded-full border border-border bg-bg-primary px-2 py-0.5 text-[10px] font-medium text-text-secondary">
+                                {item.category}
+                              </span>
+                              <span className="font-mono font-semibold text-text-primary truncate">
+                                {item.file_path}
+                              </span>
+                            </div>
+                            <p className="mt-1.5 text-text-secondary leading-relaxed">
+                              {item.reason}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={(e) =>
+                              onOpenCitation(
+                                {
+                                  file_path: item.file_path,
+                                  start_line: item.start_line,
+                                  end_line: item.end_line,
+                                  label,
+                                  snippet: "",
+                                  commit_sha: statusData?.commit_sha ?? null,
+                                },
+                                e.currentTarget,
+                              )
+                            }
+                            className="shrink-0 inline-flex items-center gap-1 rounded-[var(--radius-sm)] border border-border-strong bg-bg-primary px-2.5 py-1 font-mono text-[11px] font-medium text-accent-fg hover:border-accent-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                          >
+                            <FileCode size={11} aria-hidden="true" />
+                            <span>Open {label}</span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                </div>
+              )}
           </div>
         )}
       </section>
@@ -867,6 +974,7 @@ export function RepoExplanation({
               totalFiles={treeData.total_files}
               languages={treeData.languages}
               onOpenFile={onOpenCitation}
+              onExplainItem={onExplainItem}
             />
           )}
         </div>

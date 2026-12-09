@@ -20,6 +20,8 @@ from app.api.schemas import (
     CitationSchema,
     CreateRepoRequest,
     CreateRepoResponse,
+    ExplainItemRequest,
+    ExplainItemResponse,
     ExplainRequest,
     FileContentResponse,
     FileTreeNodeSchema,
@@ -530,6 +532,56 @@ async def generate_repository_explanation(
     try:
         result = await explain_service.explain_repository(canonical_id, force=force_refresh)
         return RepoExplanationResponse.model_validate(result)
+    except RepositoryNotIndexedError as err:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(err),
+        ) from err
+    except LLMError as err:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(err),
+        ) from err
+
+
+@router.post(
+    "/{repo_id:path}/explain-item",
+    response_model=ExplainItemResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Explain a single indexed file or folder on click",
+)
+async def explain_repository_item(
+    repo_id: str,
+    request: ExplainItemRequest,
+    explain_service: RepoExplainService = Depends(get_explain_service),
+    state_tracker: IndexStateTracker = Depends(get_state_tracker),
+    vector_store: BaseVectorStore = Depends(get_vector_store),
+) -> ExplainItemResponse:
+    """Explain an individual indexed file or folder using AST/RAG/Claude context."""
+    canonical_id = _parse_repo_id(repo_id)
+    sanitized_path = _validate_and_sanitize_path(request.path)
+    _ensure_repo_ready(
+        canonical_id,
+        state_tracker,
+        vector_store,
+        pending_message=(
+            f"Repository '{canonical_id}' is currently indexing. "
+            "Please wait until indexing finishes before inspecting modules."
+        ),
+    )
+
+    try:
+        result = await explain_service.explain_item(
+            canonical_id,
+            path=sanitized_path,
+            target_type=request.target_type,
+        )
+        return ExplainItemResponse.model_validate(result)
+    except FileNotFoundError as err:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(err),
+        ) from err
     except RepositoryNotIndexedError as err:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

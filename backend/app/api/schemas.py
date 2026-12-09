@@ -173,6 +173,24 @@ class RepoTreeResponse(BaseModel):
     tree: FileTreeNodeSchema
 
 
+class RepoDiagramsSchema(BaseModel):
+    """Auto-generated Mermaid diagrams derived from repository code structure."""
+
+    architecture_mermaid: str = ""
+    dependency_mermaid: str = ""
+
+
+class StartReadingStepSchema(BaseModel):
+    """Ordered onboarding step recommending which file to inspect first."""
+
+    step: int
+    file_path: str
+    start_line: int = 1
+    end_line: int = 40
+    category: str = "Module"
+    reason: str = ""
+
+
 class RepoMapResponse(BaseModel):
     """Repository-level structural map capturing manifests, entry points, and CI files."""
 
@@ -186,6 +204,32 @@ class RepoMapResponse(BaseModel):
     entry_points: list[str] = Field(default_factory=list)
     docker_and_ci: list[str] = Field(default_factory=list)
     file_tree: list[str] = Field(default_factory=list)
+    diagrams: RepoDiagramsSchema | None = None
+    start_reading: list[StartReadingStepSchema] = Field(default_factory=list)
+
+
+class ExplainItemRequest(BaseModel):
+    """Request payload for on-demand single file or folder explanation."""
+
+    path: str = Field(min_length=1, description="Relative path of the file or directory")
+    target_type: Literal["file", "dir"] = Field(
+        default="file",
+        description="Whether `path` refers to a single file or a directory",
+    )
+
+
+class ExplainItemResponse(BaseModel):
+    """Grounded technical summary for a single clicked file or folder."""
+
+    repo_id: str
+    path: str
+    target_type: Literal["file", "dir"]
+    summary: str
+    key_symbols: list[str] = Field(default_factory=list)
+    dependencies: list[str] = Field(default_factory=list)
+    citations: list[CitationSchema] = Field(default_factory=list)
+    source: Literal["claude", "structural"] = "structural"
+    model: str = ""
 
 
 class ExplainRequest(BaseModel):
@@ -269,6 +313,8 @@ class RepoExplanationResponse(BaseModel):
     how_to_run: HowToRunSchema
     key_modules: list[KeyModuleSchema] = Field(default_factory=list)
     notable_dependencies: list[NotableDependencySchema] = Field(default_factory=list)
+    start_reading: list[StartReadingStepSchema] = Field(default_factory=list)
+    diagrams: RepoDiagramsSchema = Field(default_factory=RepoDiagramsSchema)
     suggested_questions: list[str] = Field(default_factory=list)
     citations: list[CitationSchema] = Field(default_factory=list)
     model: str

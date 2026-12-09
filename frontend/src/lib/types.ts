@@ -175,6 +175,20 @@ export interface NotableDependency {
   citation: string;
 }
 
+export interface RepoDiagrams {
+  architecture_mermaid: string;
+  dependency_mermaid: string;
+}
+
+export interface StartReadingStep {
+  step: number;
+  file_path: string;
+  start_line: number;
+  end_line: number;
+  category: string;
+  reason: string;
+}
+
 export interface RepoExplanationResponse {
   repo_id: string;
   summary: string;
@@ -184,10 +198,29 @@ export interface RepoExplanationResponse {
   how_to_run: HowToRunInfo;
   key_modules: KeyModule[];
   notable_dependencies?: NotableDependency[];
+  start_reading?: StartReadingStep[];
+  diagrams?: RepoDiagrams;
   suggested_questions: string[];
   citations: Citation[];
   model: string;
   cached: boolean;
+}
+
+export interface ExplainItemRequest {
+  path: string;
+  target_type: "file" | "dir";
+}
+
+export interface ExplainItemResponse {
+  repo_id: string;
+  path: string;
+  target_type: "file" | "dir";
+  summary: string;
+  key_symbols: string[];
+  dependencies: string[];
+  citations: Citation[];
+  source: "claude" | "structural";
+  model: string;
 }
 
 

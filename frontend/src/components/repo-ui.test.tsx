@@ -3,7 +3,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { FolderTree } from "@/components/folder-tree";
 import { IndexedReposList } from "@/components/indexed-repos-list";
+import { ItemExplainDrawer } from "@/components/item-explain-drawer";
 import { MarkdownAnswer } from "@/components/markdown-answer";
+import { MermaidDiagram } from "@/components/mermaid-diagram";
 import { QASection } from "@/components/qa-section";
 import { RepoExplanation } from "@/components/repo-explanation";
 import { RepoForm } from "@/components/repo-form";
@@ -759,6 +761,96 @@ describe("Phase 5 Home states and Markdown export", () => {
     fireEvent.click(screen.getByRole("button", { name: /Copy Markdown/i }));
     await waitFor(() => {
       expect(writeText).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("renders Mermaid diagrams, reading guide, and single file/folder on-click explanation", async () => {
+    render(
+      <MermaidDiagram
+        title="Architecture Flow"
+        code={'flowchart TD\n  a["src/server.py"]\n  b["src/auth.py"]\n  a --> b'}
+      />,
+    );
+    expect(screen.getByRole("img", { name: "Architecture Flow" })).toBeTruthy();
+    expect(screen.getByText("src/server.py")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Mermaid Source/i }));
+    expect(screen.getByText(/flowchart TD/)).toBeTruthy();
+
+    const onExplainItem = vi.fn();
+    render(
+      <FolderTree
+        tree={{
+          name: "/",
+          path: "",
+          type: "dir",
+          children: [
+            {
+              name: "src",
+              path: "src",
+              type: "dir",
+              children: [
+                {
+                  name: "auth.py",
+                  path: "src/auth.py",
+                  type: "file",
+                  language: "python",
+                  lines: 18,
+                  size_bytes: 320,
+                  children: [],
+                },
+              ],
+            },
+          ],
+        }}
+        totalFiles={1}
+        languages={[{ language: "python", files: 1 }]}
+        onOpenFile={vi.fn()}
+        onExplainItem={onExplainItem}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Explain folder src" }));
+    fireEvent.click(screen.getByRole("button", { name: "Explain file src/auth.py" }));
+    expect(onExplainItem).toHaveBeenNthCalledWith(1, "src", "dir", expect.anything());
+    expect(onExplainItem).toHaveBeenNthCalledWith(
+      2,
+      "src/auth.py",
+      "file",
+      expect.anything(),
+    );
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          repo_id: "acme/app",
+          path: "src/auth.py",
+          target_type: "file",
+          summary: "Handles JWT encoding and decoding.",
+          key_symbols: ["function verify_access_token (src/auth.py#L12)"],
+          dependencies: ["jwt"],
+          citations: [],
+          source: "structural",
+          model: "static-ast",
+        }),
+      }),
+    );
+
+    render(
+      <ItemExplainDrawer
+        repoId="acme/app"
+        target={{ path: "src/auth.py", type: "file" }}
+        isOpen={true}
+        onClose={vi.fn()}
+        onOpenCitation={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Handles JWT encoding and decoding.")).toBeTruthy();
+      expect(screen.getByText("function verify_access_token (src/auth.py#L12)")).toBeTruthy();
+      expect(screen.getByText("jwt")).toBeTruthy();
     });
   });
 });

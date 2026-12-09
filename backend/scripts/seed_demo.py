@@ -10,6 +10,7 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 from app.chunking.code_chunker import CodeChunker  # noqa: E402
+from app.chunking.diagrams import build_code_diagrams, build_reading_guide  # noqa: E402
 from app.chunking.repo_map import build_repo_map  # noqa: E402
 from app.core.config import get_settings  # noqa: E402
 from app.embeddings.sentence_transformer import SentenceTransformerEmbedder  # noqa: E402
@@ -198,6 +199,10 @@ def seed(reset_existing: bool = True) -> None:
                 "citation": "src/password.py#L1-L12",
             },
         ],
+        "start_reading": map_dict.get("start_reading")
+        or build_reading_guide(EVAL_REPO_FILES, repo_map=map_dict),
+        "diagrams": map_dict.get("diagrams")
+        or build_code_diagrams(EVAL_REPO_ID, EVAL_REPO_FILES, repo_map=map_dict),
         "suggested_questions": [
             "How does create_access_token compute expiration in src/auth.py?",
             "How does UserApp.login validate credentials in src/server.py?",
