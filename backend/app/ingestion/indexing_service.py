@@ -9,7 +9,8 @@ from pathlib import Path
 from typing import Any
 
 from app.chunking.code_chunker import CodeChunker
-from app.core.domain import IndexResult, RepoFile
+from app.chunking.repo_map import build_repo_map
+from app.core.domain import CodeChunk, IndexResult, RepoFile
 from app.embeddings.base import BaseEmbeddingModel
 from app.ingestion.github_client import (
     GitHubClient,
@@ -253,7 +254,12 @@ class IndexingService:
             )
         files = sanitized_files
 
-        chunks = self.chunker.chunk_repository(repo_id, files)
+        default_branches = getattr(self.github_client, "default_branches", {})
+        final_branch = resolved_branch or (
+            default_branches.get(repo_id, "HEAD") if isinstance(default_branches, dict) else "HEAD"
+        )
+
+        chunks = self.chunker.chunk_repository(repo_id, files, commit_sha=resolved_sha)
         if not chunks:
             elapsed = round(time.perf_counter() - start_time, 2)
             return IndexResult(
@@ -263,17 +269,25 @@ class IndexingService:
                 already_indexed=False,
                 duration_seconds=elapsed,
                 commit_sha=resolved_sha,
-                branch=resolved_branch,
+                branch=final_branch,
                 total_bytes=total_bytes,
                 truncated=truncated,
                 truncation_reason=truncation_reason,
             )
 
+        map_chunk, map_dict = build_repo_map(
+            repo_id,
+            files,
+            commit_sha=resolved_sha,
+            branch=final_branch,
+        )
+        all_chunks: list[CodeChunk] = [*chunks, map_chunk]
+
         self._report(
             progress_callback,
             IndexStatus.CHUNKING,
             70,
-            f"Caching {len(files)} sanitized source files ({len(chunks)} chunks)...",
+            f"Caching {len(files)} sanitized source files ({len(all_chunks)} chunks)...",
         )
         for file in files:
             try:
@@ -284,7 +298,7 @@ class IndexingService:
                 pass
 
         # 6. Embed chunks in batches with smooth progress updates
-        contents = [chunk.content for chunk in chunks]
+        contents = [chunk.content for chunk in all_chunks]
         embeddings: list[list[float]] = []
         batch_size = 64
         total_chunks = len(contents)
@@ -306,31 +320,28 @@ class IndexingService:
             progress_callback,
             IndexStatus.EMBEDDING,
             95,
-            f"Saving {len(chunks)} chunks into ChromaDB...",
+            f"Saving {len(all_chunks)} chunks into ChromaDB...",
         )
-        await asyncio.to_thread(self.vector_store.add_chunks, chunks, embeddings)
+        await asyncio.to_thread(self.vector_store.add_chunks, all_chunks, embeddings)
 
         elapsed = round(time.perf_counter() - start_time, 2)
-        default_branches = getattr(self.github_client, "default_branches", {})
-        final_branch = resolved_branch or (
-            default_branches.get(repo_id, "HEAD") if isinstance(default_branches, dict) else "HEAD"
-        )
         self.metadata_store.save_repo_metadata(
             repo_id=repo_id,
             files=files,
-            chunks_indexed=len(chunks),
+            chunks_indexed=len(all_chunks),
             duration_seconds=elapsed,
             default_branch=final_branch,
             commit_sha=resolved_sha,
             total_bytes=total_bytes,
             truncated=truncated,
             truncation_reason=truncation_reason,
+            repo_map=map_dict,
         )
 
         return IndexResult(
             repo_id=repo_id,
             files_indexed=len(files),
-            chunks_indexed=len(chunks),
+            chunks_indexed=len(all_chunks),
             already_indexed=False,
             duration_seconds=elapsed,
             commit_sha=resolved_sha,

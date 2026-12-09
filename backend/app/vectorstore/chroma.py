@@ -69,6 +69,8 @@ class ChromaVectorStore(BaseVectorStore):
                     "start_line": chunk.start_line,
                     "end_line": chunk.end_line,
                     "language": chunk.language,
+                    "commit_sha": chunk.commit_sha or "",
+                    "chunk_type": chunk.chunk_type,
                 }
                 for chunk in batch_chunks
             ]
@@ -123,6 +125,10 @@ class ChromaVectorStore(BaseVectorStore):
             # Convert cosine distance (0 to 2) to similarity score in [0.0, 2.0]
             score = round(max(0.0, min(2.0, 1.0 - (dist / 2.0))), 4)
 
+            raw_sha = meta.get("commit_sha", "")
+            commit_sha = str(raw_sha) if raw_sha else None
+            chunk_type = str(meta.get("chunk_type", "code_window") or "code_window")
+
             chunk = CodeChunk(
                 repo_id=str(meta.get("repo_id", repo_id)),
                 file_path=str(meta.get("file_path", "")),
@@ -130,6 +136,8 @@ class ChromaVectorStore(BaseVectorStore):
                 end_line=int(meta.get("end_line", 1)),
                 content=content,
                 language=str(meta.get("language", "text")),
+                commit_sha=commit_sha,
+                chunk_type=chunk_type,
             )
             retrieval_results.append(RetrievalResult(chunk=chunk, score=score))
 
@@ -161,3 +169,29 @@ class ChromaVectorStore(BaseVectorStore):
             str(meta["repo_id"]) for meta in metas if isinstance(meta, dict) and meta.get("repo_id")
         }
         return sorted(repos)
+
+    def get_repo_map(self, repo_id: str) -> CodeChunk | None:
+        """Fetch the repository-level structural map chunk if indexed."""
+        res = self._collection.get(
+            where={"$and": [{"repo_id": repo_id}, {"chunk_type": "repo_map"}]},
+            limit=1,
+            include=[IncludeEnum.documents, IncludeEnum.metadatas],
+        )
+        ids = res.get("ids") or []
+        if not ids:
+            return None
+        docs = res.get("documents") or []
+        metas = res.get("metadatas") or []
+        content = str(docs[0]) if docs else ""
+        meta = metas[0] if metas and isinstance(metas[0], dict) else {}
+        raw_sha = meta.get("commit_sha", "")
+        return CodeChunk(
+            repo_id=str(meta.get("repo_id", repo_id)),
+            file_path=str(meta.get("file_path", "__repo_map__.md")),
+            start_line=int(meta.get("start_line", 1)),
+            end_line=int(meta.get("end_line", max(1, len(content.splitlines())))),
+            content=content,
+            language=str(meta.get("language", "markdown")),
+            commit_sha=str(raw_sha) if raw_sha else None,
+            chunk_type=str(meta.get("chunk_type", "repo_map") or "repo_map"),
+        )

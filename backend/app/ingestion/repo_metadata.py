@@ -116,6 +116,7 @@ class RepoMetadataStore:
         total_bytes: int | None = None,
         truncated: bool = False,
         truncation_reason: str | None = None,
+        repo_map: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Persist repository indexing stats, commit SHA, truncation flags, and file manifest."""
         existing = self.get_repo_metadata(repo_id) if preserve_explanation else None
@@ -143,6 +144,11 @@ class RepoMetadataStore:
             "duration_seconds": duration_seconds,
             "indexed_at": datetime.now(UTC).isoformat(),
             "files": manifest,
+            "repo_map": (
+                repo_map
+                if repo_map is not None
+                else (existing.get("repo_map") if existing else None)
+            ),
             "explanation": existing.get("explanation") if existing else None,
         }
         self._write_json(self._meta_path(repo_id), record)
@@ -217,6 +223,14 @@ class RepoMetadataStore:
             return None
         explanation = record.get("explanation")
         return explanation if isinstance(explanation, dict) else None
+
+    def get_repo_map(self, repo_id: str) -> dict[str, Any] | None:
+        """Return persisted repository structural map if present."""
+        record = self.get_repo_metadata(repo_id)
+        if not record:
+            return None
+        repo_map = record.get("repo_map")
+        return repo_map if isinstance(repo_map, dict) else None
 
     def list_repos(self) -> list[dict[str, Any]]:
         """List all repositories known in metadata or cached file storage."""

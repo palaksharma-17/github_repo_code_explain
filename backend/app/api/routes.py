@@ -27,6 +27,7 @@ from app.api.schemas import (
     RepoExplanationResponse,
     RepoListItemSchema,
     RepoListResponse,
+    RepoMapResponse,
     RepoTreeResponse,
     StatusResponse,
 )
@@ -411,6 +412,52 @@ def get_repository_tree(
         total_files=len(manifest),
         languages=languages,
         tree=FileTreeNodeSchema.model_validate(tree_dict),
+    )
+
+
+@router.get(
+    "/{repo_id:path}/map",
+    response_model=RepoMapResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get indexed repository structural map",
+)
+def get_repository_map(
+    repo_id: str,
+    indexing_service: IndexingService = Depends(get_indexing_service),
+    state_tracker: IndexStateTracker = Depends(get_state_tracker),
+    vector_store: BaseVectorStore = Depends(get_vector_store),
+    metadata_store: RepoMetadataStore = Depends(get_metadata_store),
+) -> RepoMapResponse:
+    """Return the repo-level map (languages, manifests, entry points, Docker/CI, file tree)."""
+    canonical_id = _parse_repo_id(repo_id)
+    _ensure_repo_ready(
+        canonical_id,
+        state_tracker,
+        vector_store,
+        pending_message=(
+            f"Repository '{canonical_id}' is currently indexing. "
+            "Please wait until indexing finishes before inspecting its repository map."
+        ),
+    )
+
+    repo_map = metadata_store.get_repo_map(canonical_id)
+    if repo_map is not None:
+        return RepoMapResponse.model_validate(repo_map)
+
+    manifest = indexing_service.get_repo_files_manifest(canonical_id)
+    meta = metadata_store.get_repo_metadata(canonical_id)
+    languages = [
+        LanguageStatSchema(language=item["language"], files=item["files"])
+        for item in compute_language_stats(manifest)
+    ]
+    return RepoMapResponse(
+        repo_id=canonical_id,
+        branch=str(meta.get("default_branch", "HEAD")) if meta else "HEAD",
+        commit_sha=meta.get("commit_sha") if meta else None,
+        total_files=len(manifest),
+        total_lines=sum(int(item.get("lines", 0)) for item in manifest),
+        languages=languages,
+        file_tree=[str(item.get("path", "")) for item in manifest if item.get("path")][:200],
     )
 
 

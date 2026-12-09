@@ -4,6 +4,7 @@ import asyncio
 import json
 from collections.abc import AsyncGenerator
 
+from app.chunking.repo_map import REPO_MAP_FILE_PATH
 from app.core.domain import AnswerResponse, Citation, RetrievalResult
 from app.embeddings.base import BaseEmbeddingModel
 from app.generation.claude_llm import ClaudeLLMService, LLMError
@@ -125,7 +126,7 @@ class QueryService:
         return await asyncio.to_thread(self._retrieve_chunks, repo_id, question, top_k)
 
     def _to_citations(self, results: list[RetrievalResult]) -> list[Citation]:
-        """Convert retrieval results into domain Citation objects."""
+        """Convert retrieval results into citations, excluding synthetic repo map chunks."""
         return [
             Citation(
                 file_path=res.chunk.file_path,
@@ -134,6 +135,7 @@ class QueryService:
                 snippet=res.chunk.content,
             )
             for res in results
+            if res.chunk.chunk_type != "repo_map" and res.chunk.file_path != REPO_MAP_FILE_PATH
         ]
 
     async def answer_question(

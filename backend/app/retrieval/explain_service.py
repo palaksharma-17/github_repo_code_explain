@@ -191,6 +191,8 @@ class RepoExplainService:
                 )
                 for res in results:
                     c = res.chunk
+                    if c.chunk_type == "repo_map":
+                        continue
                     k = (c.file_path, c.start_line, c.end_line)
                     if k not in seen_keys:
                         seen_keys.add(k)
@@ -228,13 +230,23 @@ class RepoExplainService:
             for i, c in enumerate(chunks, 1)
         ]
 
+        repo_map = self.metadata_store.get_repo_map(repo_id)
+        map_block = (
+            f"<repository_map>\n{json.dumps(repo_map, indent=2)}\n</repository_map>\n\n"
+            if repo_map
+            else ""
+        )
+
         schema_json = json.dumps(EXPLAIN_SCHEMA_EXAMPLE, indent=2)
         return (
             f"Analyze repository `{repo_id}`.\n\n"
             f'<repository_tree files="{len(manifest)}" languages="{lang_summary}">\n'
             + "\n".join(tree_lines)
             + "\n</repository_tree>\n\n"
-            "<code_context>\n" + "\n\n".join(chunk_blocks) + "\n</code_context>\n\n"
+            + map_block
+            + "<code_context>\n"
+            + "\n\n".join(chunk_blocks)
+            + "\n</code_context>\n\n"
             "Return ONLY a JSON object matching this exact schema:\n"
             f"{schema_json}\n"
         )

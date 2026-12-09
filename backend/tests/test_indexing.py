@@ -81,12 +81,16 @@ async def test_index_repository_success(
 
     assert result.repo_id == "owner/demo-repo"
     assert result.files_indexed == 2
-    assert result.chunks_indexed == 2
+    assert result.chunks_indexed == 3  # 2 code chunks + 1 repo_map chunk
     assert result.already_indexed is False
     assert result.duration_seconds >= 0.0
 
     assert ephemeral_store.repo_exists("owner/demo-repo") is True
-    assert ephemeral_store.count_chunks("owner/demo-repo") == 2
+    assert ephemeral_store.count_chunks("owner/demo-repo") == 3
+    repo_map_chunk = ephemeral_store.get_repo_map("owner/demo-repo")
+    assert repo_map_chunk is not None
+    assert repo_map_chunk.chunk_type == "repo_map"
+    assert "app/main.py" in repo_map_chunk.content
 
 
 @pytest.mark.asyncio
@@ -106,7 +110,7 @@ async def test_index_repository_already_indexed_skips_fetch(
     res2 = await indexing_service.index_repository("owner/demo-repo", force=False)
     assert res2.already_indexed is True
     assert res2.files_indexed == 0
-    assert res2.chunks_indexed == 1
+    assert res2.chunks_indexed == 2  # 1 code chunk + 1 repo_map chunk
     # Verify GitHub fetch was NOT called a second time
     assert mock_github_client.fetch_repository.call_count == 1
 
@@ -132,8 +136,8 @@ async def test_index_repository_force_reindexes(
     res = await indexing_service.index_repository("owner/demo-repo", force=True)
     assert res.already_indexed is False
     assert res.files_indexed == 2
-    assert res.chunks_indexed == 2
-    assert ephemeral_store.count_chunks("owner/demo-repo") == 2
+    assert res.chunks_indexed == 3  # 2 code chunks + 1 repo_map chunk
+    assert ephemeral_store.count_chunks("owner/demo-repo") == 3
 
 
 @pytest.mark.asyncio

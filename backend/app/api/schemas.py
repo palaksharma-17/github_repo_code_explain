@@ -1,6 +1,6 @@
 """Pydantic schemas for API request and response serialization."""
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -167,6 +167,21 @@ class RepoTreeResponse(BaseModel):
     total_files: int
     languages: list[LanguageStatSchema]
     tree: FileTreeNodeSchema
+
+
+class RepoMapResponse(BaseModel):
+    """Repository-level structural map capturing manifests, entry points, and CI files."""
+
+    repo_id: str
+    branch: str = "HEAD"
+    commit_sha: str | None = None
+    total_files: int
+    total_lines: int = 0
+    languages: list[LanguageStatSchema] = Field(default_factory=list)
+    manifests: list[dict[str, Any]] = Field(default_factory=list)
+    entry_points: list[str] = Field(default_factory=list)
+    docker_and_ci: list[str] = Field(default_factory=list)
+    file_tree: list[str] = Field(default_factory=list)
 
 
 class ExplainRequest(BaseModel):

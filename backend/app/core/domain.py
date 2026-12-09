@@ -23,7 +23,7 @@ class RepoFile:
 
 @dataclass(frozen=True)
 class CodeChunk:
-    """Represents a chunk of code with precise line-number boundaries."""
+    """Represents a chunk of code, documentation, or repo map with metadata."""
 
     repo_id: str
     file_path: str
@@ -32,6 +32,8 @@ class CodeChunk:
     content: str
     language: str = "text"
     metadata: dict[str, Any] = field(default_factory=dict)
+    commit_sha: str | None = None
+    chunk_type: str = "code_window"
 
     def __post_init__(self) -> None:
         if not self.repo_id.strip():
@@ -46,6 +48,8 @@ class CodeChunk:
             )
         if not self.content.strip():
             raise ValueError("content cannot be empty")
+        if not self.chunk_type.strip():
+            raise ValueError("chunk_type cannot be empty")
 
     @property
     def chunk_id(self) -> str:

@@ -10,6 +10,7 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 from app.chunking.code_chunker import CodeChunker  # noqa: E402
+from app.chunking.repo_map import build_repo_map  # noqa: E402
 from app.core.config import get_settings  # noqa: E402
 from app.embeddings.sentence_transformer import SentenceTransformerEmbedder  # noqa: E402
 from app.ingestion.repo_metadata import RepoMetadataStore  # noqa: E402
@@ -32,10 +33,18 @@ def seed(reset_existing: bool = True) -> None:
     embedder = SentenceTransformerEmbedder(model_name=settings.EMBEDDING_MODEL)
     metadata_store = RepoMetadataStore(base_dir=chroma_dir)
 
-    chunks = chunker.chunk_repository(EVAL_REPO_ID, EVAL_REPO_FILES)
-    contents = [c.content for c in chunks]
+    commit_sha = "demo-seed-v1"
+    chunks = chunker.chunk_repository(EVAL_REPO_ID, EVAL_REPO_FILES, commit_sha=commit_sha)
+    map_chunk, map_dict = build_repo_map(
+        EVAL_REPO_ID,
+        EVAL_REPO_FILES,
+        commit_sha=commit_sha,
+        branch="main",
+    )
+    all_chunks = [*chunks, map_chunk]
+    contents = [c.content for c in all_chunks]
     embeddings = embedder.embed_texts(contents)
-    chroma_store.add_chunks(chunks, embeddings)
+    chroma_store.add_chunks(all_chunks, embeddings)
 
     storage_dir = chroma_dir / "files" / EVAL_REPO_ID
     storage_dir.mkdir(parents=True, exist_ok=True)
@@ -48,13 +57,15 @@ def seed(reset_existing: bool = True) -> None:
     metadata_store.save_repo_metadata(
         repo_id=EVAL_REPO_ID,
         files=EVAL_REPO_FILES,
-        chunks_indexed=len(chunks),
+        chunks_indexed=len(all_chunks),
         duration_seconds=0.1,
         default_branch="main",
+        commit_sha=commit_sha,
+        repo_map=map_dict,
     )
 
     print(
-        f"Seeded {len(chunks)} chunks and {len(EVAL_REPO_FILES)} files "
+        f"Seeded {len(all_chunks)} chunks and {len(EVAL_REPO_FILES)} files "
         f"for {EVAL_REPO_ID} using {embedder.model_name} (dim={embedder.dimension})."
     )
 
